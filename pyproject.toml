@@ -1,0 +1,91 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "sot-guard"
+description = "Deterministic, read-only data-quality & compliance engine for network sources of truth (NetBox first)."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "SoT Guard contributors" }]
+keywords = [
+  "netbox",
+  "netdevops",
+  "source-of-truth",
+  "data-quality",
+  "compliance",
+  "network-automation",
+  "dcim",
+  "ipam",
+]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Environment :: Console",
+  "Intended Audience :: System Administrators",
+  "Intended Audience :: Information Technology",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: System :: Networking",
+  "Topic :: System :: Systems Administration",
+  "Typing :: Typed",
+]
+dynamic = ["version"]
+dependencies = [
+  "pydantic>=2.6",
+  "pynetbox>=7.4",
+  "typer>=0.12",
+  "rich>=13.7",
+]
+
+[project.optional-dependencies]
+# MCP server (Phase 3). Official MCP Python SDK, which bundles FastMCP.
+mcp = ["mcp>=1.2"]
+# Development toolchain.
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.6",
+]
+
+[project.scripts]
+sot-guard = "sot_guard.cli.main:main"
+
+[project.urls]
+# TODO(owner): replace OWNER with the real GitHub org/user once the repo is pushed.
+Homepage = "https://github.com/OWNER/sot-guard"
+Repository = "https://github.com/OWNER/sot-guard"
+Issues = "https://github.com/OWNER/sot-guard/issues"
+
+[tool.hatch.version]
+path = "src/sot_guard/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/sot_guard"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "C4", "UP", "SIM", "RUF"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sot_guard"]
+
+[tool.ruff.lint.flake8-bugbear]
+# Typer/Click declare CLI options as call-valued defaults (typer.Option(...)); these are the
+# framework idiom, not the B008 mutable-default footgun.
+extend-immutable-calls = ["typer.Option", "typer.Argument"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra -q -m 'not integration'"
+markers = [
+  "integration: requires a live NetBox instance; deselected by default (run with '-m integration').",
+]
