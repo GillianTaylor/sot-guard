@@ -53,6 +53,9 @@ _FIELD_REQUIRED_CHECKS = frozenset(
     }
 )
 
+#: Checks that require a ``params.pattern`` regular expression.
+_PATTERN_REQUIRED_CHECKS = frozenset({CheckType.REGEX, CheckType.ATTRIBUTE_COHERENCE})
+
 
 class Scope(BaseModel):
     """Which objects, in which connector, a suite applies to."""
@@ -81,8 +84,8 @@ class Rule(BaseModel):
     def _validate_check_requirements(self) -> Rule:
         if self.check in _FIELD_REQUIRED_CHECKS and not self.field:
             raise ValueError(f"check '{self.check.value}' requires 'field'")
-        if self.check is CheckType.REGEX and not self.params.get("pattern"):
-            raise ValueError("check 'regex' requires params.pattern")
+        if self.check in _PATTERN_REQUIRED_CHECKS and not self.params.get("pattern"):
+            raise ValueError(f"check '{self.check.value}' requires params.pattern")
         if self.check is CheckType.REQUIRED_TAGS:
             tags = self.params.get("tags")
             if not isinstance(tags, list) or not tags:

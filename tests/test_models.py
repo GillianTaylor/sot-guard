@@ -119,6 +119,18 @@ def test_custom_check_needs_a_function_pointer() -> None:
     Rule(**common, params={"function": "my_module:my_check"})  # must not raise
 
 
+def test_attribute_coherence_requires_a_pattern() -> None:
+    with pytest.raises(ValidationError):
+        Rule(
+            id="site-coherence",
+            severity=Severity.MAJOR,
+            category=Category.COHERENCE,
+            check=CheckType.ATTRIBUTE_COHERENCE,
+            field="name",
+            params={},
+        )
+
+
 def test_rule_rejects_unknown_keys() -> None:
     with pytest.raises(ValidationError):
         _regex_rule(severty=Severity.MINOR)  # typo in a key name
