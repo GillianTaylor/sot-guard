@@ -1,0 +1,203 @@
+"""Unit tests for the v1 checks (Phase 1, written test-first).
+
+Checks are exercised through ``run_rule`` against in-memory :class:`SotObject` instances — no
+NetBox involved.
+"""
+
+from __future__ import annotations
+
+import sys
+import types
+from collections.abc import Sequence
+
+import pytest
+
+from sot_guard.connectors.base import SotObject
+from sot_guard.core.models import Category, CheckType, Finding, Rule, Severity
+from sot_guard.rules.checks import get_check, run_rule
+
+
+def _dev(
+    id_: int,
+    name: str,
+    *,
+    site: str = "par",
+    role: str = "rtr",
+    tags: tuple[str, ...] = (),
+    extra: dict[str, object] | None = None,
+) -> SotObject:
+    data: dict[str, object] = {
+        "name": name,
+        "status": "active",
+        "site": {"slug": site},
+        "role": {"slug": role},
+    }
+    if extra:
+        data.update(extra)
+    return SotObject(
+        object_type="dcim.device",
+        id=id_,
+        display=name,
+        data=data,
+        tags=tags,
+        url=f"https://nb/dcim/devices/{id_}/",
+    )
+
+
+# --------------------------------------------------------------------------- regex
+
+
+def _regex_rule(**params: object) -> Rule:
+    return Rule(
+        id="naming",
+        severity=Severity.CRITICAL,
+        category=Category.CONFORMITE,
+        check=CheckType.REGEX,
+        field="name",
+        params={"pattern": r"^[a-z]{3}-[a-z]{2,4}-\d{2}$", **params},
+    )
+
+
+def test_regex_flags_non_matching_names() -> None:
+    findings = run_rule(_regex_rule(), [_dev(1, "par-rtr-01"), _dev(2, "BADNAME")], "naming")
+    assert [f.object_id for f in findings] == [2]
+    assert findings[0].severity is Severity.CRITICAL
+    assert findings[0].url == "https://nb/dcim/devices/2/"
+
+
+def test_regex_flags_missing_field() -> None:
+    obj = SotObject(object_type="dcim.device", id=9, display="", data={})
+    assert len(run_rule(_regex_rule(), [obj], "naming")) == 1
+
+
+def test_regex_derive_from_attributes_flags_site_mismatch() -> None:
+    rule = _regex_rule(
+        pattern=r"^(?P<site>[a-z]{3})-[a-z]{2,4}-\d{2}$",
+        derive_from_attributes=True,
+    )
+    ok = _dev(1, "par-rtr-01", site="par")
+    bad = _dev(2, "lon-rtr-01", site="par")  # name says 'lon', site is 'par'
+    findings = run_rule(rule, [ok, bad], "naming")
+    assert [f.object_id for f in findings] == [2]
+
+
+# ------------------------------------------------------------------ required_field
+
+
+def test_required_field_flags_empty_and_missing() -> None:
+    rule = Rule(
+        id="need-serial",
+        severity=Severity.MAJOR,
+        category=Category.COMPLETUDE,
+        check=CheckType.REQUIRED_FIELD,
+        field="serial",
+    )
+    objs = [
+        _dev(1, "par-rtr-01", extra={"serial": "ABC"}),
+        _dev(2, "par-rtr-02", extra={"serial": ""}),
+        _dev(3, "par-rtr-03"),  # no serial key at all
+    ]
+    assert {f.object_id for f in run_rule(rule, objs, "s")} == {2, 3}
+
+
+# ------------------------------------------------------------------- required_tags
+
+
+def test_required_tags_flags_missing_tags() -> None:
+    rule = Rule(
+        id="tags",
+        severity=Severity.MAJOR,
+        category=Category.COMPLETUDE,
+        check=CheckType.REQUIRED_TAGS,
+        params={"tags": ["owner", "env"]},
+    )
+    objs = [_dev(1, "a", tags=("owner", "env")), _dev(2, "b", tags=("owner",)), _dev(3, "c")]
+    findings = run_rule(rule, objs, "s")
+    assert {f.object_id for f in findings} == {2, 3}
+    assert "env" in next(f.message for f in findings if f.object_id == 2)
+
+
+# ------------------------------------------------------------------------- unique
+
+
+def test_unique_flags_duplicate_values() -> None:
+    rule = Rule(
+        id="uniq-name",
+        severity=Severity.CRITICAL,
+        category=Category.COHERENCE,
+        check=CheckType.UNIQUE,
+        field="name",
+    )
+    objs = [_dev(1, "dup"), _dev(2, "dup"), _dev(3, "unique-one")]
+    assert {f.object_id for f in run_rule(rule, objs, "s")} == {1, 2}
+
+
+def test_unique_ignores_missing_values() -> None:
+    rule = Rule(
+        id="uniq-serial",
+        severity=Severity.MINOR,
+        category=Category.COHERENCE,
+        check=CheckType.UNIQUE,
+        field="serial",
+    )
+    assert run_rule(rule, [_dev(1, "a"), _dev(2, "b")], "s") == []
+
+
+# ------------------------------------------------------------- attribute_coherence
+
+
+def test_attribute_coherence_compares_name_segment_to_attribute() -> None:
+    rule = Rule(
+        id="site-coherence",
+        severity=Severity.MAJOR,
+        category=Category.COHERENCE,
+        check=CheckType.ATTRIBUTE_COHERENCE,
+        field="name",
+        params={"pattern": r"^(?P<site>[a-z]{3})-", "expect": {"site": "site.slug"}},
+    )
+    ok = _dev(1, "par-rtr-01", site="par")
+    bad = _dev(2, "lon-rtr-01", site="par")
+    assert [f.object_id for f in run_rule(rule, [ok, bad], "s")] == [2]
+
+
+# ------------------------------------------------------------------------- custom
+
+
+def test_custom_check_delegates_to_a_dotted_function(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = types.ModuleType("sot_guard_custom_demo")
+
+    def flag_all(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+        return [
+            Finding(
+                suite=suite,
+                rule_id=rule.id,
+                severity=rule.severity,
+                category=rule.category,
+                object_type=o.object_type,
+                object_id=o.id,
+                message="flagged by custom",
+            )
+            for o in objects
+        ]
+
+    module.flag_all = flag_all
+    monkeypatch.setitem(sys.modules, "sot_guard_custom_demo", module)
+
+    rule = Rule(
+        id="cust",
+        severity=Severity.INFO,
+        category=Category.DETTE_DOC,
+        check=CheckType.CUSTOM,
+        params={"function": "sot_guard_custom_demo:flag_all"},
+    )
+    findings = run_rule(rule, [_dev(1, "a"), _dev(2, "b")], "s")
+    assert len(findings) == 2
+    assert findings[0].message == "flagged by custom"
+
+
+# ----------------------------------------------------------------------- registry
+
+
+def test_every_check_type_is_registered() -> None:
+    for check_type in CheckType:
+        assert callable(get_check(check_type))
