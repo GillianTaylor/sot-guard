@@ -50,14 +50,14 @@ def to_markdown(result: RunResult) -> str:
     out += [f"## Findings ({len(result.findings)})", ""]
     if result.findings:
         out += [
-            "| Severity | Category | Object | Rule | Message | Link |",
-            "| --- | --- | --- | --- | --- | --- |",
+            "| Severity | Code | Category | Object | Rule | Message | Link |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
         ]
         for finding in _sorted_findings(result):
             obj = finding.object_repr or str(finding.object_id)
             link = f"[link]({finding.url})" if finding.url else ""
             out.append(
-                f"| {finding.severity.value} | {finding.category.value} | {obj} "
+                f"| {finding.severity.value} | {finding.code} | {finding.category.value} | {obj} "
                 f"| {finding.rule_id} | {_md_escape(finding.message)} | {link} |"
             )
     else:
@@ -113,13 +113,14 @@ def _score_panel(result: RunResult) -> Panel:
 
 def _findings_table(result: RunResult) -> Table:
     table = Table(title=f"Findings ({len(result.findings)})")
-    for column in ("Severity", "Category", "Object", "Rule", "Message"):
+    for column in ("Severity", "Code", "Category", "Object", "Rule", "Message"):
         table.add_column(column)
     for finding in _sorted_findings(result):
         # Wrap data cells in Text so regex/bracket content in messages is never parsed as
         # rich markup; only the severity cell carries an intentional style.
         table.add_row(
             Text(finding.severity.value, style=_SEVERITY_STYLE[finding.severity]),
+            Text(finding.code),
             Text(finding.category.value),
             Text(finding.object_repr or str(finding.object_id)),
             Text(finding.rule_id),

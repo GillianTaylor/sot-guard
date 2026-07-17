@@ -2,7 +2,8 @@
 
 A check maps a rule's in-scope objects to a list of findings. Most checks are per-object
 (``regex``, ``required_field``, ``required_tags``, ``attribute_coherence``, ``custom``);
-``unique`` is cross-object. Every check is pure and read-only.
+``unique`` is cross-object. Every check is pure and read-only, and stamps each finding with a
+stable :class:`FindingCode` so downstream trend/CI/MCP layers can key on the *kind* of issue.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, cast
 
 from sot_guard.connectors.base import SotObject
-from sot_guard.core.models import CheckType, Finding, Rule
+from sot_guard.core.models import CheckType, Finding, FindingCode, Rule
 
 #: The signature every check (built-in or custom) implements.
 CheckFn = Callable[[Sequence[SotObject], Rule, str], list[Finding]]
@@ -44,10 +45,11 @@ def run_rule(rule: Rule, objects: Sequence[SotObject], suite: str) -> list[Findi
 # --------------------------------------------------------------------------- helpers
 
 
-def _finding(obj: SotObject, rule: Rule, suite: str, message: str) -> Finding:
+def _finding(obj: SotObject, rule: Rule, suite: str, message: str, code: str) -> Finding:
     return Finding(
         suite=suite,
         rule_id=rule.id,
+        code=code,
         severity=rule.severity,
         category=rule.category,
         object_type=obj.object_type,
@@ -108,6 +110,7 @@ def _derive_findings(
                     rule,
                     suite,
                     f"{field}-encoded {group} '{captured}' != attribute '{expected}'",
+                    FindingCode.ATTRIBUTE_INCOHERENCE,
                 )
             )
     return findings
@@ -127,12 +130,26 @@ def check_regex(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Fi
     for obj in objects:
         value = obj.get(field)
         if not isinstance(value, str):
-            findings.append(_finding(obj, rule, suite, f"field '{field}' is missing or not text"))
+            findings.append(
+                _finding(
+                    obj,
+                    rule,
+                    suite,
+                    f"field '{field}' is missing or not text",
+                    FindingCode.MISSING_FIELD,
+                )
+            )
             continue
         match = pattern.fullmatch(value)
         if match is None:
             findings.append(
-                _finding(obj, rule, suite, f"'{value}' does not match {pattern.pattern!r}")
+                _finding(
+                    obj,
+                    rule,
+                    suite,
+                    f"'{value}' does not match {pattern.pattern!r}",
+                    FindingCode.FORMAT_MISMATCH,
+                )
             )
             continue
         if derive:
@@ -146,7 +163,13 @@ def check_required_field(objects: Sequence[SotObject], rule: Rule, suite: str) -
     if field is None:
         return []
     return [
-        _finding(obj, rule, suite, f"required field '{field}' is missing or empty")
+        _finding(
+            obj,
+            rule,
+            suite,
+            f"required field '{field}' is missing or empty",
+            FindingCode.MISSING_FIELD,
+        )
         for obj in objects
         if _is_empty(obj.get(field))
     ]
@@ -160,7 +183,13 @@ def check_required_tags(objects: Sequence[SotObject], rule: Rule, suite: str) ->
         missing = [tag for tag in required if tag not in obj.tags]
         if missing:
             findings.append(
-                _finding(obj, rule, suite, f"missing required tag(s): {', '.join(missing)}")
+                _finding(
+                    obj,
+                    rule,
+                    suite,
+                    f"missing required tag(s): {', '.join(missing)}",
+                    FindingCode.MISSING_TAGS,
+                )
             )
     return findings
 
@@ -186,6 +215,7 @@ def check_unique(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[F
                     rule,
                     suite,
                     f"duplicate value {key!r} for field '{field}' (shared by {len(group)} objects)",
+                    FindingCode.DUPLICATE_VALUE,
                 )
                 for obj in group
             )

@@ -23,6 +23,7 @@ def _result(*, findings: list[Finding] | None = None) -> RunResult:
         Finding(
             suite="naming",
             rule_id="device-naming",
+            code="FORMAT_MISMATCH",
             severity=Severity.CRITICAL,
             category=Category.CONFORMITE,
             object_type="dcim.device",
@@ -66,6 +67,7 @@ def test_to_markdown_has_headline_scores_and_findings() -> None:
     assert "conformite" in md
     assert "device-naming" in md
     assert "WeirdName" in md
+    assert "FORMAT_MISMATCH" in md
 
 
 def test_to_markdown_handles_a_clean_result() -> None:

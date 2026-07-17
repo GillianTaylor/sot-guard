@@ -201,3 +201,49 @@ def test_custom_check_delegates_to_a_dotted_function(monkeypatch: pytest.MonkeyP
 def test_every_check_type_is_registered() -> None:
     for check_type in CheckType:
         assert callable(get_check(check_type))
+
+
+def test_findings_carry_stable_codes() -> None:
+    assert run_rule(_regex_rule(), [_dev(1, "BADNAME")], "s")[0].code == "FORMAT_MISMATCH"
+
+    missing = SotObject(object_type="dcim.device", id=1, display="", data={})
+    assert run_rule(_regex_rule(), [missing], "s")[0].code == "MISSING_FIELD"
+
+    required_field = Rule(
+        id="rf",
+        severity=Severity.MAJOR,
+        category=Category.COMPLETUDE,
+        check=CheckType.REQUIRED_FIELD,
+        field="serial",
+    )
+    assert run_rule(required_field, [_dev(1, "x")], "s")[0].code == "MISSING_FIELD"
+
+    required_tags = Rule(
+        id="rt",
+        severity=Severity.MAJOR,
+        category=Category.COMPLETUDE,
+        check=CheckType.REQUIRED_TAGS,
+        params={"tags": ["owner"]},
+    )
+    assert run_rule(required_tags, [_dev(1, "x", tags=())], "s")[0].code == "MISSING_TAGS"
+
+    unique = Rule(
+        id="uq",
+        severity=Severity.CRITICAL,
+        category=Category.COHERENCE,
+        check=CheckType.UNIQUE,
+        field="name",
+    )
+    assert run_rule(unique, [_dev(1, "dup"), _dev(2, "dup")], "s")[0].code == "DUPLICATE_VALUE"
+
+    coherence = Rule(
+        id="ac",
+        severity=Severity.MAJOR,
+        category=Category.COHERENCE,
+        check=CheckType.ATTRIBUTE_COHERENCE,
+        field="name",
+        params={"pattern": r"^(?P<site>[a-z]{3})-", "expect": {"site": "site.slug"}},
+    )
+    assert run_rule(coherence, [_dev(2, "lon-rtr-01", site="par")], "s")[0].code == (
+        "ATTRIBUTE_INCOHERENCE"
+    )

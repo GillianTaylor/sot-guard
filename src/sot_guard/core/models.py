@@ -43,6 +43,21 @@ class CheckType(StrEnum):
     CUSTOM = "custom"
 
 
+class FindingCode(StrEnum):
+    """Stable, machine-readable identifier for the *kind* of a finding.
+
+    A fixed vocabulary (inspired by netclaw's typed discrepancies) that stays constant across
+    runs, so trend dashboards, CI and the MCP layer can key on it regardless of a rule's id.
+    """
+
+    FORMAT_MISMATCH = "FORMAT_MISMATCH"
+    MISSING_FIELD = "MISSING_FIELD"
+    MISSING_TAGS = "MISSING_TAGS"
+    DUPLICATE_VALUE = "DUPLICATE_VALUE"
+    ATTRIBUTE_INCOHERENCE = "ATTRIBUTE_INCOHERENCE"
+    CUSTOM = "CUSTOM"
+
+
 #: Checks that operate on a single named object field and therefore require ``field``.
 _FIELD_REQUIRED_CHECKS = frozenset(
     {
@@ -125,6 +140,7 @@ class Finding(BaseModel):
 
     suite: str
     rule_id: str
+    code: str = ""
     severity: Severity
     category: Category
     object_type: str
