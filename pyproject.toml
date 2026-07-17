@@ -49,6 +49,7 @@ mcp = ["mcp>=1.2"]
 dev = [
   "pytest>=8.0",
   "ruff>=0.6",
+  "mypy>=1.11",
 ]
 
 [project.scripts]
@@ -89,3 +90,16 @@ addopts = "-ra -q -m 'not integration'"
 markers = [
   "integration: requires a live NetBox instance; deselected by default (run with '-m integration').",
 ]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+plugins = ["pydantic.mypy"]
+files = ["src"]
+warn_unused_configs = true
+show_error_codes = true
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
