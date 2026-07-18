@@ -1,0 +1,19 @@
+# Example rule suite: IPAM hygiene — catch duplicate IP addresses.
+suite: ipam-hygiene
+scope:
+  connector: netbox
+  object_type: ipam.ip_address
+rules:
+  - id: no-duplicate-addresses
+    description: "The same IP address must not be documented twice"
+    severity: critical
+    category: coherence
+    check: unique
+    field: address
+
+  - id: ip-has-description
+    description: "IP addresses should carry a description (documentation debt otherwise)"
+    severity: info
+    category: dette-doc
+    check: required_field
+    field: description
