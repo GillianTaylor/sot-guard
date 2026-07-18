@@ -1,0 +1,149 @@
+"""Unit tests for the NetBox connector (Phase 1, test-first).
+
+No live NetBox: real pynetbox ``Record`` objects are built from dicts and served through a fake
+api, so the genuine ``Record`` -> ``SotObject`` conversion (nested data, tags, URLs) is tested.
+An integration smoke test against a real NetBox sits behind the ``integration`` marker.
+"""
+
+from __future__ import annotations
+
+import os
+from types import SimpleNamespace
+from typing import Any
+
+import pynetbox
+import pytest
+from pynetbox.core.response import Record
+
+from sot_guard.connectors.base import SotObject
+from sot_guard.connectors.netbox import NetBoxConnector, _endpoint_name
+
+_API = pynetbox.api("https://nb.example", token="dummy")  # only used to construct Records
+
+
+def _record(data: dict[str, Any]) -> Record:
+    return Record(data, _API, None)
+
+
+class _FakeEndpoint:
+    def __init__(self, records: list[Record]) -> None:
+        self.records = records
+        self.filter_kwargs: dict[str, Any] | None = None
+
+    def all(self) -> list[Record]:
+        return list(self.records)
+
+    def filter(self, **kwargs: Any) -> list[Record]:
+        self.filter_kwargs = kwargs
+        return list(self.records)
+
+
+def _device_record(id_: int, name: str, site: str = "par") -> Record:
+    return _record(
+        {
+            "id": id_,
+            "name": name,
+            "display": name,
+            "url": f"https://nb.example/api/dcim/devices/{id_}/",
+            "site": {"id": 3, "slug": site, "name": site.upper()},
+            "role": {"id": 5, "slug": "rtr", "name": "Router"},
+            "tags": [{"id": 9, "slug": "owner", "name": "owner"}],
+            "serial": "SN123",
+        }
+    )
+
+
+def _connector_with_devices(endpoint: _FakeEndpoint) -> NetBoxConnector:
+    api = SimpleNamespace(dcim=SimpleNamespace(devices=endpoint))
+    return NetBoxConnector("https://nb.example", "dummy", api=api)
+
+
+def _fetch_one_device(*records: Record) -> SotObject:
+    conn = _connector_with_devices(_FakeEndpoint(list(records)))
+    return next(iter(conn.fetch("dcim.device")))
+
+
+def test_fetch_converts_records_to_sot_objects_with_nested_data() -> None:
+    obj = _fetch_one_device(_device_record(1, "par-rtr-01"))
+    assert obj.object_type == "dcim.device"
+    assert obj.id == 1
+    assert obj.display == "par-rtr-01"
+    assert obj.get("name") == "par-rtr-01"
+    assert obj.get("site.slug") == "par"  # nested access must survive the conversion
+    assert obj.get("serial") == "SN123"
+
+
+def test_fetch_normalizes_tags_to_slugs() -> None:
+    assert _fetch_one_device(_device_record(1, "d")).tags == ("owner",)
+
+
+def test_fetch_builds_web_url_from_api_url() -> None:
+    assert _fetch_one_device(_device_record(7, "d")).url == "https://nb.example/dcim/devices/7/"
+
+
+def test_fetch_passes_filters_to_the_endpoint() -> None:
+    endpoint = _FakeEndpoint([_device_record(1, "d")])
+    list(_connector_with_devices(endpoint).fetch("dcim.device", {"status": "active"}))
+    assert endpoint.filter_kwargs == {"status": "active"}
+
+
+def test_fetch_uses_all_when_no_filters() -> None:
+    endpoint = _FakeEndpoint([_device_record(1, "d")])
+    list(_connector_with_devices(endpoint).fetch("dcim.device"))
+    assert endpoint.filter_kwargs is None
+
+
+def test_object_type_maps_to_the_pluralized_endpoint() -> None:
+    ip_endpoint = _FakeEndpoint(
+        [
+            _record(
+                {
+                    "id": 1,
+                    "display": "10.0.0.1/24",
+                    "address": "10.0.0.1/24",
+                    "url": "https://nb.example/api/ipam/ip-addresses/1/",
+                    "tags": [],
+                }
+            )
+        ]
+    )
+    api = SimpleNamespace(ipam=SimpleNamespace(ip_addresses=ip_endpoint))
+    conn = NetBoxConnector("https://nb.example", "dummy", api=api)
+    objs = list(conn.fetch("ipam.ip_address"))
+    assert objs[0].get("address") == "10.0.0.1/24"
+
+
+def test_bad_object_type_raises() -> None:
+    conn = NetBoxConnector("https://nb.example", "dummy", api=SimpleNamespace())
+    with pytest.raises(ValueError, match=r"app\.model"):
+        list(conn.fetch("notavalidtype"))
+
+
+def test_connector_advertises_its_name() -> None:
+    assert NetBoxConnector("https://nb.example", "dummy", api=SimpleNamespace()).name == "netbox"
+
+
+@pytest.mark.parametrize(
+    ("model", "endpoint"),
+    [
+        ("device", "devices"),
+        ("site", "sites"),
+        ("interface", "interfaces"),
+        ("prefix", "prefixes"),
+        ("ip_address", "ip_addresses"),
+        ("vlan", "vlans"),
+        ("rack", "racks"),
+        ("tenant", "tenants"),
+    ],
+)
+def test_endpoint_name_pluralization(model: str, endpoint: str) -> None:
+    assert _endpoint_name(model) == endpoint
+
+
+@pytest.mark.integration
+def test_integration_fetch_sites_from_live_netbox() -> None:
+    url, token = os.environ.get("NETBOX_URL"), os.environ.get("NETBOX_TOKEN")
+    if not url or not token:
+        pytest.skip("NETBOX_URL / NETBOX_TOKEN not set")
+    sites = list(NetBoxConnector(url, token).fetch("dcim.site"))
+    assert all(site.object_type == "dcim.site" for site in sites)
