@@ -15,9 +15,10 @@ tracks the trend over time, and produces actionable reports — from the **CLI**
 or over **MCP**.
 
 > [!WARNING]
-> **Status: pre-alpha (Phase 0 — skeleton).** SoT Guard is being built in the open, phase
-> by phase. Today only the project skeleton and the CLI shell are wired up. See the
-> [roadmap](#roadmap) for what works and what is coming.
+> **Status: alpha (Phase 1 — engine complete).** SoT Guard is being built in the open, phase
+> by phase. The engine, the NetBox connector, the five v1 checks, scoring and the CLI `audit`
+> command all work today. CI mode (Phase 2) and the MCP server (Phase 3) are next. See the
+> [roadmap](#roadmap).
 
 ## The problem
 
@@ -49,7 +50,7 @@ a single core. That is the gap SoT Guard fills.
 
 ## Quickstart
 
-> Pre-alpha, installed from source. The `audit` command lands in Phase 1.
+> Alpha, installed from source.
 
 ```bash
 git clone https://github.com/OWNER/sot-guard
@@ -64,12 +65,53 @@ pip install -e ".[dev]"
 sot-guard --help
 ```
 
-NetBox credentials are read from `--url` / `--token` or from the `NETBOX_URL` /
-`NETBOX_TOKEN` environment variables.
+Run an audit against NetBox with the bundled example rules:
 
-## Rule suite — target schema (Phase 1)
+```bash
+export NETBOX_URL=https://netbox.example.com
+export NETBOX_TOKEN=your-read-only-token
 
-Rules are declarative YAML, versioned in Git alongside your infrastructure code:
+# rich console report (default)
+uv run sot-guard audit --rules ./rules
+
+# machine-readable JSON, written to a file (historisable for trend)
+uv run sot-guard audit --rules ./rules --format json --output run.json
+
+# shareable Markdown report
+uv run sot-guard audit --rules ./rules --format markdown --output report.md
+```
+
+Credentials come from `--url` / `--token` or the `NETBOX_URL` / `NETBOX_TOKEN` environment
+variables. **Use a read-only token** — SoT Guard never writes to NetBox.
+
+### What a run looks like
+
+```text
+┌──────────── SoT Guard - quality score ────────────┐
+│ 33.3 / 100  overall                               │
+│ by category  conformite: 33.3   completude: 33.3  │
+│ by site      par: 33.3                            │
+│ 3 objects | 2 rules | 4 findings | 0.12s | netbox │
+└───────────────────────────────────────────────────┘
+                          Findings (4)
+┏━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━┳━━━━━━━━━━━┳━━━━━━━━━━━━━━━┓
+┃ Severity ┃ Code                  ┃ Category   ┃ Object    ┃ Rule          ┃
+┡━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━╇━━━━━━━━━━━╇━━━━━━━━━━━━━━━┩
+│ critical │ FORMAT_MISMATCH       │ conformite │ WeirdName │ device-naming │
+│ critical │ ATTRIBUTE_INCOHERENCE │ conformite │ lon-sw-99 │ device-naming │
+│ major    │ MISSING_TAGS          │ completude │ WeirdName │ required-tags │
+│ major    │ MISSING_TAGS          │ completude │ lon-sw-99 │ required-tags │
+└──────────┴───────────────────────┴────────────┴───────────┴───────────────┘
+```
+
+Every finding carries a **stable code** (`FORMAT_MISMATCH`, `MISSING_FIELD`, `MISSING_TAGS`,
+`DUPLICATE_VALUE`, `ATTRIBUTE_INCOHERENCE`, `CUSTOM`) so trend dashboards and (soon) CI/MCP can
+key on the *kind* of issue independently of a rule's id.
+
+## Rule suite — schema
+
+Rules are declarative YAML, versioned in Git alongside your infrastructure code. Working
+examples live in [`rules/`](rules/); here is the shape:
 
 ```yaml
 # rules/naming.yaml
@@ -103,8 +145,8 @@ Check types (v1): `regex`, `required_field`, `required_tags`, `unique`,
 | Phase | Scope | Status |
 | ----- | ----- | ------ |
 | **0** | Repo skeleton, packaging, ruff, pytest, CI, CLI shell | ✅ done |
-| **1** | Pydantic models, YAML parser, NetBox connector, 5 checks, scoring, reports | 🚧 next |
-| **2** | `sot-guard ci` — score-regression / critical-finding gate, GitHub Actions example | ⬜ planned |
+| **1** | Pydantic models, YAML parser, NetBox connector, 5 checks, scoring, reports | ✅ done |
+| **2** | `sot-guard ci` — score-regression / critical-finding gate, GitHub Actions example | 🚧 next |
 | **3** | Read-only **MCP server** (`run_audit`, `get_last_results`, `explain_finding`, `get_quality_score`) | ⬜ planned |
 | **4** | Multi-source reconciliation (DiffSync: NetBox vs DNS vs legacy CSV) | ⬜ later |
 
@@ -124,6 +166,7 @@ Check types (v1): `regex`, `required_field`, `required_tags`, `unique`,
 uv sync --extra dev
 uv run ruff check .          # lint
 uv run ruff format --check . # formatting
+uv run mypy                  # strict type checking
 uv run pytest                # unit tests (integration tests need '-m integration')
 ```
 
