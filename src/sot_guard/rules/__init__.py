@@ -8,5 +8,13 @@ more findings. Importing this package registers every built-in check.
 from __future__ import annotations
 
 from sot_guard.rules.checks import CheckFn, get_check, run_rule
+from sot_guard.rules.loader import RuleLoadError, load_suite, load_suites
 
-__all__ = ["CheckFn", "get_check", "run_rule"]
+__all__ = [
+    "CheckFn",
+    "RuleLoadError",
+    "get_check",
+    "load_suite",
+    "load_suites",
+    "run_rule",
+]
