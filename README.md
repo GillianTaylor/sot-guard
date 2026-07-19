@@ -1,23 +1,22 @@
-<!-- TODO(owner): replace OWNER with the real GitHub org/user once the repo is pushed. -->
 
 # SoT Guard
 
 > **Great Expectations for the network Source of Truth.**
 
-[![CI](https://github.com/OWNER/sot-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/OWNER/sot-guard/actions/workflows/ci.yml)
+[![CI](https://github.com/GillianTaylor/sot-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/GillianTaylor/sot-guard/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
-[![Status](https://img.shields.io/badge/status-pre--alpha-orange.svg)](#roadmap)
+[![Status](https://img.shields.io/badge/status-alpha-yellow.svg)](#roadmap)
 
 **SoT Guard** is a deterministic, **read-only** data-quality and compliance engine for
 network Sources of Truth. It audits the *data* held in your SoT (NetBox first), scores it,
 tracks the trend over time, and produces actionable reports — from the **CLI**, in **CI**,
 or over **MCP**.
 
-> [!WARNING]
-> **Status: alpha (Phase 1 — engine complete).** SoT Guard is being built in the open, phase
-> by phase. The engine, the NetBox connector, the five v1 checks, scoring and the CLI `audit`
-> command all work today. CI mode (Phase 2) and the MCP server (Phase 3) are next. See the
+> [!NOTE]
+> **Status: alpha, built in the open.** Phases 0–3 are done: the engine, the NetBox connector,
+> **9 checks**, severity-weighted scoring, the **CI gate**, **trend** analysis and a read-only
+> **MCP server** all work today and are validated against `netbox-docker` demo data. See the
 > [roadmap](#roadmap).
 
 ## The problem
@@ -53,7 +52,7 @@ a single core. That is the gap SoT Guard fills.
 > Alpha, installed from source.
 
 ```bash
-git clone https://github.com/OWNER/sot-guard
+git clone https://github.com/GillianTaylor/sot-guard
 cd sot-guard
 
 # With uv (recommended)
@@ -105,8 +104,9 @@ variables. **Use a read-only token** — SoT Guard never writes to NetBox.
 ```
 
 Every finding carries a **stable code** (`FORMAT_MISMATCH`, `MISSING_FIELD`, `MISSING_TAGS`,
-`DUPLICATE_VALUE`, `ATTRIBUTE_INCOHERENCE`, `CUSTOM`) so trend dashboards, CI and (soon) MCP can
-key on the *kind* of issue independently of a rule's id.
+`DUPLICATE_VALUE`, `OUT_OF_RANGE`, `AGGREGATE_OUT_OF_RANGE`, `ATTRIBUTE_INCOHERENCE`,
+`REFERENCE_INCOHERENCE`, `CUSTOM`) so trend dashboards, CI and MCP can key on the *kind* of
+issue independently of a rule's id.
 
 ### Gate your CI on it
 
@@ -157,7 +157,7 @@ Rules are declarative YAML, versioned in Git alongside your infrastructure code.
 examples live in [`rules/`](rules/); here is the shape:
 
 ```yaml
-# rules/naming.yaml
+# rules/my-suite.yaml
 suite: naming-standards
 scope:
   connector: netbox

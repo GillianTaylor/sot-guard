@@ -60,10 +60,9 @@ sot-guard = "sot_guard.cli.main:main"
 sot-guard-mcp = "sot_guard.mcp.server:main"
 
 [project.urls]
-# TODO(owner): replace OWNER with the real GitHub org/user once the repo is pushed.
-Homepage = "https://github.com/OWNER/sot-guard"
-Repository = "https://github.com/OWNER/sot-guard"
-Issues = "https://github.com/OWNER/sot-guard/issues"
+Homepage = "https://github.com/GillianTaylor/sot-guard"
+Repository = "https://github.com/GillianTaylor/sot-guard"
+Issues = "https://github.com/GillianTaylor/sot-guard/issues"
 
 [tool.hatch.version]
 path = "src/sot_guard/__init__.py"
