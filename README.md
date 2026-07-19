@@ -64,6 +64,12 @@ pip install -e ".[dev]"
 sot-guard --help
 ```
 
+New to it? Scaffold a starter rule file and adapt it to your conventions:
+
+```bash
+sot-guard init                 # writes rules/starter.yaml
+```
+
 Run an audit against NetBox with the bundled example rules:
 
 ```bash

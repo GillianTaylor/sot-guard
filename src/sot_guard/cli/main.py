@@ -1,7 +1,7 @@
 """``sot-guard`` command-line entry point — a thin adapter over the core.
 
-Commands: ``audit`` (run and render a scored audit), ``ci`` (gate a pipeline on regression),
-``trend`` (score over time), ``mcp`` (serve the read-only MCP tools over stdio).
+Commands: ``init`` (scaffold starter rules), ``audit`` (run and render a scored audit), ``ci``
+(gate a pipeline on regression), ``trend`` (score over time), ``mcp`` (serve the MCP tools).
 """
 
 from __future__ import annotations
@@ -23,6 +23,7 @@ from sot_guard.core.models import RunResult, Suite
 from sot_guard.core.trend import compute_trend
 from sot_guard.reporting.render import render_console, render_trend, to_json, to_markdown
 from sot_guard.rules.loader import RuleLoadError, load_suites
+from sot_guard.starter import STARTER_RULES
 
 app = typer.Typer(
     name="sot-guard",
@@ -181,6 +182,26 @@ def ci(
             err_console.print(f"[red]FAIL:[/] {reason}")
         raise typer.Exit(code=1)
     err_console.print(f"[green]PASS[/] - score {report.score}")
+
+
+@app.command()
+def init(
+    path: Path = typer.Option(
+        Path("rules"), "--path", "-p", help="Directory to scaffold the starter rules in."
+    ),
+    force: bool = typer.Option(False, "--force", help="Overwrite an existing starter file."),
+) -> None:
+    """Scaffold a starter rules file to get going."""
+    path.mkdir(parents=True, exist_ok=True)
+    target = path / "starter.yaml"
+    if target.exists() and not force:
+        err_console.print(f"[yellow]{target} already exists[/] - pass --force to overwrite.")
+        raise typer.Exit(code=1)
+    target.write_text(STARTER_RULES, encoding="utf-8")
+    console.print(
+        f"[green]Wrote {target}[/] - edit it for your conventions, then run: "
+        f"sot-guard audit --rules {path} --url ... --token ..."
+    )
 
 
 @app.command()
