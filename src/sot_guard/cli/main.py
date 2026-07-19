@@ -169,6 +169,19 @@ def ci(
     err_console.print(f"[green]PASS[/] - score {report.score}")
 
 
+@app.command()
+def mcp() -> None:
+    """Start the read-only MCP server over stdio (requires the 'mcp' extra)."""
+    try:
+        from sot_guard.mcp.server import main as serve
+    except ModuleNotFoundError as exc:  # pragma: no cover - exercised via the extra
+        err_console.print(
+            "[red]The MCP server needs the 'mcp' extra:[/] pip install 'sot-guard[mcp]'"
+        )
+        raise typer.Exit(code=2) from exc
+    serve()
+
+
 def _load_and_run(rules: Path, url: str, token: str) -> RunResult:
     """Load the rule suites and run them against the connector (shared by audit and ci)."""
     suites: list[Suite]

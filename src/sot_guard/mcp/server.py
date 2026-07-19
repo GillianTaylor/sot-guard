@@ -1,0 +1,207 @@
+"""FastMCP server exposing SoT Guard's read-only audit tools over stdio.
+
+The tools are thin wrappers over testable ``_*_impl`` functions; the wrappers carry the rich
+docstrings an assistant reads to decide how to call them. Configuration comes from the
+environment (``NETBOX_URL``, ``NETBOX_TOKEN``, ``SOT_GUARD_RULES``, ``SOT_GUARD_HISTORY``).
+
+Read-only by construction: it runs the same deterministic engine as the CLI and never writes
+to the Source of Truth. ``explain_finding`` is factual — static metadata, no LLM.
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Any
+
+from fastmcp import FastMCP
+
+from sot_guard.connectors.base import Connector
+from sot_guard.connectors.netbox import NetBoxConnector
+from sot_guard.core.engine import run_audit as _engine_run_audit
+from sot_guard.core.models import Finding, RunResult
+from sot_guard.mcp.explain import explain_code
+from sot_guard.mcp.history import HistoryStore
+from sot_guard.rules.loader import load_suites
+
+mcp = FastMCP("SoT Guard")
+
+
+# --------------------------------------------------------------------------- config
+
+
+def build_connector() -> Connector:
+    """Build the NetBox connector from the environment. Overridable in tests."""
+    url = os.environ.get("NETBOX_URL")
+    token = os.environ.get("NETBOX_TOKEN")
+    if not url or not token:
+        raise RuntimeError("NETBOX_URL and NETBOX_TOKEN must be set to run an audit")
+    return NetBoxConnector(url, token)
+
+
+def _history() -> HistoryStore:
+    return HistoryStore(os.environ.get("SOT_GUARD_HISTORY", ".sot-guard-history"))
+
+
+def _rules_path(override: str | None) -> str:
+    return override or os.environ.get("SOT_GUARD_RULES", "rules")
+
+
+# --------------------------------------------------------------------------- impls
+
+
+def _finding_dict(finding: Finding) -> dict[str, Any]:
+    return {
+        "rule_id": finding.rule_id,
+        "code": finding.code,
+        "severity": finding.severity.value,
+        "category": finding.category.value,
+        "object": finding.object_repr,
+        "object_id": finding.object_id,
+        "message": finding.message,
+        "url": finding.url,
+    }
+
+
+def _summarize(result: RunResult) -> dict[str, Any]:
+    by_code: dict[str, int] = {}
+    for finding in result.findings:
+        by_code[finding.code] = by_code.get(finding.code, 0) + 1
+    return {
+        "run_id": result.metadata.started_at.isoformat(),
+        "scores": {
+            "overall": result.scores.overall,
+            "by_category": {c.value: v for c, v in result.scores.by_category.items()},
+            "by_site": dict(result.scores.by_site),
+        },
+        "objects_evaluated": result.metadata.objects_evaluated,
+        "rules_evaluated": result.metadata.rules_evaluated,
+        "findings": len(result.findings),
+        "findings_by_code": by_code,
+    }
+
+
+def _latest_or_error() -> RunResult:
+    latest = _history().latest()
+    if latest is None:
+        raise RuntimeError("no audit has been run yet; call run_audit first")
+    return latest
+
+
+def _run_audit_impl(rules: str | None = None) -> dict[str, Any]:
+    suites = load_suites(_rules_path(rules))
+    result = _engine_run_audit(suites, build_connector())
+    _history().save(result)
+    return _summarize(result)
+
+
+def _get_quality_score_impl(site: str | None = None) -> dict[str, Any]:
+    scores = _latest_or_error().scores
+    if site is not None:
+        return {"site": site, "score": scores.by_site.get(site)}
+    return {
+        "overall": scores.overall,
+        "by_category": {c.value: v for c, v in scores.by_category.items()},
+        "by_site": dict(scores.by_site),
+    }
+
+
+def _get_last_results_impl(
+    code: str | None = None, severity: str | None = None, limit: int = 50
+) -> dict[str, Any]:
+    findings = _latest_or_error().findings
+    if code:
+        findings = [f for f in findings if f.code == code]
+    if severity:
+        findings = [f for f in findings if f.severity.value == severity]
+    return {
+        "count": len(findings),
+        "findings": [_finding_dict(f) for f in findings[:limit]],
+    }
+
+
+def _explain_finding_impl(code: str | None = None, rule_id: str | None = None) -> dict[str, Any]:
+    latest = _history().latest()
+    matches: list[Finding] = []
+    if latest is not None:
+        matches = [
+            f
+            for f in latest.findings
+            if (code is None or f.code == code) and (rule_id is None or f.rule_id == rule_id)
+        ]
+    resolved = code or (matches[0].code if matches else "")
+    info: dict[str, Any] = (
+        explain_code(resolved)
+        if resolved
+        else {"code": None, "meaning": "provide a finding code or rule_id to explain"}
+    )
+    info["occurrences_in_last_run"] = len(matches)
+    if matches:
+        info["example"] = _finding_dict(matches[0])
+    return info
+
+
+# --------------------------------------------------------------------------- tools
+
+
+@mcp.tool
+def run_audit(rules: str | None = None) -> dict[str, Any]:
+    """Run a data-quality audit of the NetBox Source of Truth and store the result.
+
+    Args:
+        rules: Path to a rules file or directory of YAML suites. Defaults to $SOT_GUARD_RULES
+               (or ``rules``). Read-only: this never writes to NetBox.
+
+    Returns:
+        A compact summary: overall/per-category/per-site scores, counts, and findings-by-code.
+        Call ``get_last_results`` for the individual findings.
+    """
+    return _run_audit_impl(rules)
+
+
+@mcp.tool
+def get_quality_score(site: str | None = None) -> dict[str, Any]:
+    """Return the quality score(s) from the most recent audit.
+
+    Args:
+        site: Optional site slug. If given, returns that site's score; otherwise the overall
+              score plus the per-category and per-site breakdowns.
+    """
+    return _get_quality_score_impl(site)
+
+
+@mcp.tool
+def get_last_results(
+    code: str | None = None, severity: str | None = None, limit: int = 50
+) -> dict[str, Any]:
+    """Return findings from the most recent audit, optionally filtered.
+
+    Args:
+        code: Filter by finding code (e.g. ``FORMAT_MISMATCH``, ``ATTRIBUTE_INCOHERENCE``).
+        severity: Filter by severity (``critical``, ``major``, ``minor``, ``info``).
+        limit: Maximum number of findings to return (the total count is always reported).
+    """
+    return _get_last_results_impl(code, severity, limit)
+
+
+@mcp.tool
+def explain_finding(code: str | None = None, rule_id: str | None = None) -> dict[str, Any]:
+    """Explain a finding factually, from static metadata (no LLM).
+
+    Args:
+        code: The finding code to explain (e.g. ``DUPLICATE_VALUE``).
+        rule_id: Optionally narrow occurrence-counting to a specific rule.
+
+    Returns:
+        The code's meaning, typical cause and remediation, plus how many times it occurred in
+        the last run and one example finding.
+    """
+    return _explain_finding_impl(code, rule_id)
+
+
+def main() -> None:
+    """Console-script entry point: serve over stdio."""
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

@@ -44,8 +44,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# MCP server (Phase 3). Official MCP Python SDK, which bundles FastMCP.
-mcp = ["mcp>=1.2"]
+# MCP server (Phase 3). FastMCP is the imposed stack's MCP framework.
+mcp = ["fastmcp>=2.9"]
 # Development toolchain.
 dev = [
   "pytest>=8.0",
@@ -56,6 +56,8 @@ dev = [
 
 [project.scripts]
 sot-guard = "sot_guard.cli.main:main"
+# Requires the `mcp` extra. Registered for MCP clients (Claude Desktop / Code) to spawn.
+sot-guard-mcp = "sot_guard.mcp.server:main"
 
 [project.urls]
 # TODO(owner): replace OWNER with the real GitHub org/user once the repo is pushed.
@@ -107,6 +109,7 @@ init_typed = true
 warn_required_dynamic_aliases = true
 
 [[tool.mypy.overrides]]
-# pynetbox ships no type information; treat it as untyped rather than failing the strict gate.
-module = ["pynetbox.*"]
+# pynetbox and fastmcp ship no (usable) stubs; treat them as untyped rather than failing
+# the strict gate.
+module = ["pynetbox.*", "fastmcp.*"]
 ignore_missing_imports = true
