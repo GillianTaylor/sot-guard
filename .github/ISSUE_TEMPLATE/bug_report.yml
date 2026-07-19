@@ -1,0 +1,30 @@
+name: Bug report
+description: Something isn't working as expected
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: A minimal rule suite and command that shows the problem, if possible.
+      render: shell
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: SoT Guard (`sot-guard --version`), Python, and NetBox versions.
+      placeholder: "sot-guard 0.1.0.dev0, Python 3.12, NetBox 4.6"
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output / logs
+      render: shell
