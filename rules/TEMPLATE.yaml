@@ -36,11 +36,14 @@ rules:
       pattern: "^[a-z]{3}-[a-z]{2,4}-\\d{2}$"
 
   # 2. required_field — a field is present and non-empty.
+  #    `advisory: true` makes any rule a SodaCL-style "warn": its findings still show up in
+  #    the report, but they never affect the score and never fail CI. Use it for nice-to-haves.
   - id: serial-documented
     severity: minor
     category: dette-doc
     check: required_field
     field: serial
+    # advisory: true
 
   # 3. required_tags — the object carries every listed tag.
   - id: ownership-tags

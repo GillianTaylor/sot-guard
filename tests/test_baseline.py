@@ -95,6 +95,15 @@ def test_compare_new_critical_finding_fails() -> None:
     assert report.new_critical == [fingerprint(_finding(oid=2))]
 
 
+def test_compare_new_advisory_critical_does_not_fail() -> None:
+    base = baseline_from_result(_result(90.0, [_finding(oid=1)]))
+    advisory = _finding(oid=2)
+    advisory.advisory = True  # a brand-new critical, but advisory
+    report = compare(_result(90.0, [_finding(oid=1), advisory]), base)
+    assert report.passed is True
+    assert report.new_critical == []
+
+
 def test_compare_known_critical_finding_passes() -> None:
     base = baseline_from_result(_result(90.0, [_finding(oid=1)]))
     report = compare(_result(90.0, [_finding(oid=1)]), base)

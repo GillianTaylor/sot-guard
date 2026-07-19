@@ -181,12 +181,20 @@ rules:
 ```
 
 Check types: `regex`, `required_field`, `required_tags`, `unique`, `min_max`, `aggregate`,
-`attribute_coherence`, `custom` (a pointer to a Python function for complex rules).
-[`rules/TEMPLATE.yaml`](rules/TEMPLATE.yaml) documents all eight.
+`attribute_coherence`, `reference_coherence`, `custom` (a pointer to a Python function for
+complex rules). [`rules/TEMPLATE.yaml`](rules/TEMPLATE.yaml) documents all nine.
 
-`aggregate` counts *related* objects per in-scope object — "every access switch has at least
-two enabled uplinks" — and fetches them in a **single** bulk query keyed on the in-scope ids,
-never one query per object.
+Two of them are the tool's edge over a write-time validator:
+
+- **`aggregate`** counts *related* objects — "every access switch has at least two enabled
+  uplinks" — in a **single** bulk query, never one per object.
+- **`reference_coherence`** is a *cross-object* check: follow a reference and assert a field
+  agrees with the referenced object — "a device must sit in a rack that belongs to its own
+  site". Also bulk-resolved in one query.
+
+Any rule can be marked `advisory: true` — a SodaCL-style **warn**: its findings still appear in
+the report but never affect the score or fail CI. Perfect for nice-to-haves you want visible
+without penalizing.
 
 `attribute_coherence` is the one that earns its keep: it catches a value that matches the
 naming pattern perfectly but contradicts the object's real attributes — a device named

@@ -77,6 +77,29 @@ def test_run_audit_stamps_metadata() -> None:
     assert result.metadata.suites == ["naming"]
 
 
+def test_advisory_rule_reports_but_does_not_affect_the_score() -> None:
+    suite = Suite(
+        suite="advisory",
+        scope=Scope(connector="memory", object_type="dcim.device"),
+        rules=[
+            Rule(
+                id="nice-to-have",
+                severity=Severity.CRITICAL,
+                category=Category.CONFORMITE,
+                check=CheckType.REGEX,
+                field="name",
+                params={"pattern": r"^never-matches$"},
+                advisory=True,
+            )
+        ],
+    )
+    objects = [_device(1, "anything", tags=()), _device(2, "whatever", tags=())]
+    result = run_audit([suite], InMemoryConnector(objects))
+    assert len(result.findings) == 2  # every device fails -> both reported
+    assert all(f.advisory for f in result.findings)
+    assert result.scores.overall == 100.0  # ...but the score is untouched
+
+
 def test_run_audit_result_is_json_serializable() -> None:
     result = run_audit([_suite()], InMemoryConnector([_device(2, "BADNAME", tags=())]))
     payload = result.model_dump(mode="json")

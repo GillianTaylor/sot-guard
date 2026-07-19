@@ -101,6 +101,8 @@ class Rule(BaseModel):
     check: CheckType
     field: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
+    #: Advisory rules are reported but never affect the score or fail CI (a SodaCL-style warn).
+    advisory: bool = False
 
     @model_validator(mode="after")
     def _validate_check_requirements(self) -> Rule:
@@ -170,6 +172,8 @@ class Finding(BaseModel):
     object_repr: str | None = None
     message: str
     url: str | None = None
+    #: True when produced by an advisory rule (reported, but excluded from score and CI gate).
+    advisory: bool = False
 
 
 class RunMetadata(BaseModel):

@@ -50,7 +50,15 @@ def run_audit(
         object_keys.update(_object_key(obj) for obj in objects)
         context = CheckContext(suite=suite.suite, connector=connector)
         for rule in suite.rules:
-            findings.extend(run_rule(rule, objects, context))
+            rule_findings = run_rule(rule, objects, context)
+            if rule.advisory:
+                # Advisory rules surface findings but never affect the score: tag them and
+                # skip their evaluation so the scorer does not count them.
+                for finding in rule_findings:
+                    finding.advisory = True
+                findings.extend(rule_findings)
+                continue
+            findings.extend(rule_findings)
             evaluations.append(
                 RuleEvaluation(
                     rule_id=rule.id,

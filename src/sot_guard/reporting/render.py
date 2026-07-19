@@ -65,8 +65,9 @@ def to_markdown(result: RunResult) -> str:
         for finding in _sorted_findings(result):
             obj = finding.object_repr or str(finding.object_id)
             link = f"[link]({finding.url})" if finding.url else ""
+            severity = finding.severity.value + (" (advisory)" if finding.advisory else "")
             out.append(
-                f"| {finding.severity.value} | {finding.code} | {finding.category.value} | {obj} "
+                f"| {severity} | {finding.code} | {finding.category.value} | {obj} "
                 f"| {finding.rule_id} | {_md_escape(finding.message)} | {link} |"
             )
     else:
@@ -127,8 +128,9 @@ def _findings_table(result: RunResult) -> Table:
     for finding in _sorted_findings(result):
         # Wrap data cells in Text so regex/bracket content in messages is never parsed as
         # rich markup; only the severity cell carries an intentional style.
+        severity = finding.severity.value + (" (adv)" if finding.advisory else "")
         table.add_row(
-            Text(finding.severity.value, style=_SEVERITY_STYLE[finding.severity]),
+            Text(severity, style="dim" if finding.advisory else _SEVERITY_STYLE[finding.severity]),
             Text(finding.code),
             Text(finding.category.value),
             Text(finding.object_repr or str(finding.object_id)),

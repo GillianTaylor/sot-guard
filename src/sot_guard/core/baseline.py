@@ -67,7 +67,9 @@ def baseline_from_result(result: RunResult) -> Baseline:
         by_site=dict(result.scores.by_site),
         fingerprints=sorted(fingerprint(f) for f in result.findings),
         critical_fingerprints=sorted(
-            fingerprint(f) for f in result.findings if f.severity is Severity.CRITICAL
+            fingerprint(f)
+            for f in result.findings
+            if f.severity is Severity.CRITICAL and not f.advisory
         ),
     )
 
@@ -82,7 +84,11 @@ def compare(
     reasons: list[str] = []
     score = result.scores.overall
     current = {fingerprint(f) for f in result.findings}
-    current_critical = {fingerprint(f) for f in result.findings if f.severity is Severity.CRITICAL}
+    current_critical = {
+        fingerprint(f)
+        for f in result.findings
+        if f.severity is Severity.CRITICAL and not f.advisory
+    }
 
     baseline_score: float | None = None
     score_delta: float | None = None

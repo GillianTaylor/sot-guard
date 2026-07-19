@@ -60,6 +60,7 @@ def _finding_dict(finding: Finding) -> dict[str, Any]:
         "object_id": finding.object_id,
         "message": finding.message,
         "url": finding.url,
+        "advisory": finding.advisory,
     }
 
 
