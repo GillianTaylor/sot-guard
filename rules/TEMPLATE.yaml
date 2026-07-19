@@ -5,7 +5,7 @@
 # │  For a suite validated against real data, see netbox-demo-convention.yaml │
 # └──────────────────────────────────────────────────────────────────────────┘
 #
-# This file is the reference for all eight check types.
+# This file is the reference for all nine check types.
 #
 # Two rules of thumb learned the hard way, worth more than any pattern here:
 #
@@ -104,7 +104,26 @@ rules:
           # ignore_case: true
           # map: { router: rtr, access-switch: sw }
 
-  # 8. custom — the escape hatch. Points at `module.path:function` implementing
+  # 8. reference_coherence — a cross-object check: follow a reference on the object
+  #    and assert a field agrees with the referenced object. THE hardest kind of
+  #    error to spot by hand ("a device sitting in a rack that belongs to another
+  #    site"). Referenced objects are bulk-fetched in a single query, never one per
+  #    object.
+  #      reference        the field holding the reference (its <reference>.id is used)
+  #      reference_type   the related object type to resolve
+  #      object_field     dotted field on the in-scope object
+  #      reference_field  dotted field on the referenced object; the two must be equal
+  - id: device-in-rack-of-its-site
+    severity: major
+    category: coherence
+    check: reference_coherence
+    params:
+      reference: rack
+      reference_type: dcim.rack
+      object_field: site.slug
+      reference_field: site.slug
+
+  # 9. custom — the escape hatch. Points at `module.path:function` implementing
   #    (objects: Sequence[SotObject], rule: Rule, ctx: CheckContext) -> list[Finding].
   #    `ctx.suite` is the suite name and `ctx.connector` lets you query related
   #    objects. Use it when a rule genuinely needs code.

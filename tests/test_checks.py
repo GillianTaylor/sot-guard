@@ -268,6 +268,76 @@ def test_aggregate_without_a_connector_is_a_no_op() -> None:
     assert run_rule(_uplink_rule(), [_dev(1, "a")], CheckContext("s")) == []
 
 
+# -------------------------------------------------------------- reference_coherence
+
+
+def _rack(id_: int, site: str) -> SotObject:
+    return SotObject(
+        object_type="dcim.rack",
+        id=id_,
+        display=f"rack-{id_}",
+        data={"name": f"rack-{id_}", "site": {"slug": site}},
+    )
+
+
+def _device_in_rack(id_: int, site: str, rack_id: int | None) -> SotObject:
+    data: dict[str, object] = {"name": f"dev-{id_}", "site": {"slug": site}}
+    if rack_id is not None:
+        data["rack"] = {"id": rack_id, "name": f"rack-{rack_id}"}
+    return SotObject(object_type="dcim.device", id=id_, display=f"dev-{id_}", data=data)
+
+
+def _rack_coherence_rule() -> Rule:
+    return Rule(
+        id="device-in-rack-site",
+        severity=Severity.MAJOR,
+        category=Category.COHERENCE,
+        check=CheckType.REFERENCE_COHERENCE,
+        params={
+            "reference": "rack",
+            "reference_type": "dcim.rack",
+            "object_field": "site.slug",
+            "reference_field": "site.slug",
+        },
+    )
+
+
+def test_reference_coherence_flags_device_in_a_rack_at_another_site() -> None:
+    racks = [_rack(1, "par"), _rack(2, "lon")]
+    devices = [
+        _device_in_rack(10, "par", rack_id=1),  # ok: device par, rack 1 par
+        _device_in_rack(11, "par", rack_id=2),  # BAD: device par, rack 2 is lon
+        _device_in_rack(12, "par", rack_id=None),  # no rack -> skipped
+    ]
+    ctx = CheckContext("s", connector=InMemoryConnector(racks))
+    findings = run_rule(_rack_coherence_rule(), devices, ctx)
+    assert [f.object_id for f in findings] == [11]
+    assert findings[0].code == "REFERENCE_INCOHERENCE"
+    assert "lon" in findings[0].message
+
+
+def test_reference_coherence_fetches_references_in_one_query() -> None:
+    class _CountingConnector(InMemoryConnector):
+        def __init__(self, objects: list[SotObject]) -> None:
+            super().__init__(objects)
+            self.fetch_calls = 0
+
+        def fetch(self, object_type, filters=None):  # type: ignore[no-untyped-def]
+            self.fetch_calls += 1
+            yield from super().fetch(object_type, filters)
+
+    conn = _CountingConnector([_rack(1, "par"), _rack(2, "lon")])
+    devices = [_device_in_rack(i, "par", rack_id=(i % 2) + 1) for i in range(10)]
+    ctx = CheckContext("s", connector=conn)
+    run_rule(_rack_coherence_rule(), devices, ctx)
+    assert conn.fetch_calls == 1  # one bulk query, never one-per-object
+
+
+def test_reference_coherence_without_connector_is_a_no_op() -> None:
+    devices = [_device_in_rack(10, "par", rack_id=1)]
+    assert run_rule(_rack_coherence_rule(), devices, CheckContext("s")) == []
+
+
 # ------------------------------------------------------------- attribute_coherence
 
 

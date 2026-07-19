@@ -42,6 +42,7 @@ class CheckType(StrEnum):
     MIN_MAX = "min_max"
     AGGREGATE = "aggregate"
     ATTRIBUTE_COHERENCE = "attribute_coherence"
+    REFERENCE_COHERENCE = "reference_coherence"
     CUSTOM = "custom"
 
 
@@ -59,6 +60,7 @@ class FindingCode(StrEnum):
     OUT_OF_RANGE = "OUT_OF_RANGE"
     AGGREGATE_OUT_OF_RANGE = "AGGREGATE_OUT_OF_RANGE"
     ATTRIBUTE_INCOHERENCE = "ATTRIBUTE_INCOHERENCE"
+    REFERENCE_INCOHERENCE = "REFERENCE_INCOHERENCE"
     CUSTOM = "CUSTOM"
 
 
@@ -120,6 +122,13 @@ class Rule(BaseModel):
                 raise ValueError(f"check 'aggregate' requires params: {', '.join(missing)}")
             if not ("min" in self.params or "max" in self.params):
                 raise ValueError("check 'aggregate' requires params.min and/or params.max")
+        if self.check is CheckType.REFERENCE_COHERENCE:
+            required = ("reference", "reference_type", "object_field", "reference_field")
+            missing = [k for k in required if not self.params.get(k)]
+            if missing:
+                raise ValueError(
+                    f"check 'reference_coherence' requires params: {', '.join(missing)}"
+                )
         return self
 
 

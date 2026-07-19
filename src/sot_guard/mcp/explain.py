@@ -51,6 +51,12 @@ _EXPLANATIONS: dict[str, dict[str, str]] = {
         "how_to_fix": "Fix whichever is wrong — the name or the attribute — so the two agree. "
         "This catches errors a format check cannot, because the value still matches the pattern.",
     },
+    FindingCode.REFERENCE_INCOHERENCE: {
+        "meaning": "A field disagrees with the same field on a referenced object "
+        "(e.g. a device sits in a rack that belongs to a different site).",
+        "typical_cause": "An object was moved or re-parented without updating its own attributes.",
+        "how_to_fix": "Align the object with the referenced object, or correct the reference.",
+    },
     FindingCode.CUSTOM: {
         "meaning": "A custom (user-provided) check reported a violation.",
         "typical_cause": "Depends on the custom rule; see its description.",

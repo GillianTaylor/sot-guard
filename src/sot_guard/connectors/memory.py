@@ -19,7 +19,8 @@ def _matches(obj: SotObject, filters: Mapping[str, Any]) -> bool:
     multi-value query parameters (``?device_id=1&device_id=2``).
     """
     for key, value in filters.items():
-        actual = obj.get(key)
+        # `id` is a first-class SotObject field, not a `data` entry — mirror NetBox's ?id= filter.
+        actual = obj.id if key == "id" else obj.get(key)
         if isinstance(value, (list, tuple, set)):
             if actual not in value:
                 return False

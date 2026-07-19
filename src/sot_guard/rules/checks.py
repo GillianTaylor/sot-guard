@@ -1,9 +1,10 @@
 """The deterministic checks and their registry.
 
 A check maps a rule's in-scope objects to a list of findings. Most are per-object (``regex``,
-``required_field``, ``required_tags``, ``min_max``, ``attribute_coherence``, ``custom``);
-``unique`` is cross-object; ``aggregate`` counts *related* objects and therefore needs the
-connector, which it reaches through the :class:`CheckContext`.
+``required_field``, ``required_tags``, ``min_max``, ``attribute_coherence``, ``custom``).
+``unique`` is cross-object; ``aggregate`` counts related objects and ``reference_coherence``
+resolves a reference — both need the connector, which they reach through the
+:class:`CheckContext`.
 
 Every check is pure with respect to the Source of Truth (it only reads) and stamps each
 finding with a stable :class:`FindingCode`, so trend/CI/MCP layers can key on the *kind* of
@@ -396,6 +397,61 @@ def check_aggregate(objects: Sequence[SotObject], rule: Rule, ctx: CheckContext)
                     f"has {count} related '{related_type}' object(s), expected "
                     f"{_bounds_label(low, high)}",
                     FindingCode.AGGREGATE_OUT_OF_RANGE,
+                )
+            )
+    return findings
+
+
+@register(CheckType.REFERENCE_COHERENCE)
+def check_reference_coherence(
+    objects: Sequence[SotObject], rule: Rule, ctx: CheckContext
+) -> list[Finding]:
+    """Follow a reference on each object and assert a field agrees with the referenced object.
+
+    The cross-object check ("a device in a rack must share the rack's site"). Referenced
+    objects are resolved in a SINGLE bulk query keyed on their ids -- never one per object.
+    """
+    if ctx.connector is None:
+        return []
+    params = rule.params
+    reference = str(params["reference"])
+    reference_type = str(params["reference_type"])
+    object_field = str(params["object_field"])
+    reference_field = str(params["reference_field"])
+
+    pairs: list[tuple[SotObject, str]] = []
+    raw_ids: list[Any] = []
+    seen: set[str] = set()
+    for obj in objects:
+        ref_id = obj.get(f"{reference}.id")
+        if ref_id is None:
+            ref_id = obj.get(reference)
+        if isinstance(ref_id, (int, str)):
+            pairs.append((obj, str(ref_id)))
+            if str(ref_id) not in seen:
+                seen.add(str(ref_id))
+                raw_ids.append(ref_id)  # keep original type: NetBox filters ids as integers
+    if not raw_ids:
+        return []
+
+    referenced = ctx.connector.fetch(reference_type, {"id": raw_ids})
+    lookup = {str(ref.id): ref for ref in referenced}
+
+    findings: list[Finding] = []
+    for obj, ref_id in pairs:
+        ref = lookup.get(ref_id)
+        if ref is None:
+            continue
+        left = obj.get(object_field)
+        right = ref.get(reference_field)
+        if left is not None and right is not None and str(left) != str(right):
+            findings.append(
+                _finding(
+                    obj,
+                    rule,
+                    ctx,
+                    f"{object_field} '{left}' != {reference}.{reference_field} '{right}'",
+                    FindingCode.REFERENCE_INCOHERENCE,
                 )
             )
     return findings

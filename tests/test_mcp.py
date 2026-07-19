@@ -84,6 +84,15 @@ def test_explain_unknown_code_does_not_crash() -> None:
     assert explain_code("NOPE")["code"] == "NOPE"
 
 
+def test_every_finding_code_has_an_explanation() -> None:
+    from sot_guard.core.models import FindingCode
+
+    for code in FindingCode:
+        info = explain_code(code.value)
+        assert info["meaning"] != "Unknown finding code.", f"missing explanation for {code.value}"
+        assert info["how_to_fix"]
+
+
 # ------------------------------------------------------------------- server tools
 
 
