@@ -34,6 +34,9 @@ coverage.xml
 *.swp
 *~
 
+# Lab drift state (records what inject_drift.py changed, for revert)
+scripts/.drift-state.json
+
 # OS cruft
 .DS_Store
 Thumbs.db
