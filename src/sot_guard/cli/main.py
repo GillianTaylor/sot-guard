@@ -1,7 +1,7 @@
-"""``sot-guard`` command-line entry point.
+"""``sot-guard`` command-line entry point — a thin adapter over the core.
 
-A thin adapter over the core: ``audit`` loads YAML rule suites, runs them against a connector
-and renders the scored result. ``ci`` (Phase 2) and ``mcp`` (Phase 3) are not wired up yet.
+Commands: ``audit`` (run and render a scored audit), ``ci`` (gate a pipeline on regression),
+``trend`` (score over time), ``mcp`` (serve the read-only MCP tools over stdio).
 """
 
 from __future__ import annotations
@@ -18,8 +18,10 @@ from sot_guard.connectors.base import Connector, ConnectorError
 from sot_guard.connectors.netbox import NetBoxConnector
 from sot_guard.core.baseline import Baseline, baseline_from_result, compare
 from sot_guard.core.engine import run_audit
+from sot_guard.core.history import HistoryStore
 from sot_guard.core.models import RunResult, Suite
-from sot_guard.reporting.render import render_console, to_json, to_markdown
+from sot_guard.core.trend import compute_trend
+from sot_guard.reporting.render import render_console, render_trend, to_json, to_markdown
 from sot_guard.rules.loader import RuleLoadError, load_suites
 
 app = typer.Typer(
@@ -105,9 +107,16 @@ def audit(
         "-o",
         help="Write the report to a file instead of stdout (json/markdown).",
     ),
+    history: Path | None = typer.Option(
+        None,
+        "--history",
+        help="Persist this run to a history directory (feeds `sot-guard trend`).",
+    ),
 ) -> None:
     """Run a data-quality audit against a Source of Truth."""
     result = _load_and_run(rules, url, token)
+    if history is not None:
+        HistoryStore(history).save(result)
 
     if output_format is OutputFormat.JSON:
         _emit(to_json(result), output)
@@ -134,12 +143,17 @@ def ci(
     update_baseline: bool = typer.Option(
         False, "--update-baseline", help="Capture this run as the new baseline and exit 0."
     ),
+    history: Path | None = typer.Option(
+        None, "--history", help="Also persist this run to a history directory (for trend)."
+    ),
 ) -> None:
     """Gate CI: fail on score regression vs the baseline, or on a new critical finding.
 
     Exit codes: 0 = pass, 1 = quality gate failed, 2 = configuration error.
     """
     result = _load_and_run(rules, url, token)
+    if history is not None:
+        HistoryStore(history).save(result)
 
     if update_baseline:
         snapshot = baseline_from_result(result)
@@ -167,6 +181,36 @@ def ci(
             err_console.print(f"[red]FAIL:[/] {reason}")
         raise typer.Exit(code=1)
     err_console.print(f"[green]PASS[/] - score {report.score}")
+
+
+@app.command()
+def trend(
+    history: Path = typer.Option(
+        Path(".sot-guard-history"),
+        "--history",
+        "-H",
+        help="Directory of runs written by `audit --history`.",
+    ),
+    last: int | None = typer.Option(None, "--last", "-n", help="Only consider the last N runs."),
+    output_format: OutputFormat = typer.Option(
+        OutputFormat.TABLE, "--format", "-f", help="Report format (table or json)."
+    ),
+) -> None:
+    """Show how the quality score has moved across recorded runs."""
+    results = HistoryStore(history).load_all()
+    if not results:
+        err_console.print(
+            f"[yellow]No runs found in {history}.[/] Run `sot-guard audit --history "
+            f"{history}` first."
+        )
+        raise typer.Exit(code=1)
+    if last is not None:
+        results = results[-last:]
+    the_trend = compute_trend(results)
+    if output_format is OutputFormat.JSON:
+        print(the_trend.model_dump_json(indent=2))
+    else:
+        render_trend(the_trend, console)
 
 
 @app.command()

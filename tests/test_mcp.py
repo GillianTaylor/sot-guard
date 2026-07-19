@@ -12,6 +12,7 @@ pytest.importorskip("fastmcp")
 
 from sot_guard.connectors.base import SotObject
 from sot_guard.connectors.memory import InMemoryConnector
+from sot_guard.core.history import HistoryStore
 from sot_guard.core.models import (
     Category,
     Finding,
@@ -22,7 +23,6 @@ from sot_guard.core.models import (
 )
 from sot_guard.mcp import server as mcp_server
 from sot_guard.mcp.explain import explain_code
-from sot_guard.mcp.history import HistoryStore
 
 
 def _result(overall: float = 90.0, started: int = 12) -> RunResult:
@@ -113,6 +113,18 @@ def test_get_last_results_filters(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert filtered["count"] == 0  # no missing-field finding in the fixture
 
 
+def test_get_trend_impl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    store = HistoryStore(tmp_path)
+    store.save(_result(80.0, started=10))
+    store.save(_result(90.0, started=11))
+    monkeypatch.setattr(mcp_server, "_history", lambda: store)
+
+    trend = mcp_server._get_trend_impl(None)
+    assert trend["direction"] == "improving"
+    assert trend["change"] == 10.0
+    assert len(trend["points"]) == 2
+
+
 def test_explain_finding_enriches_with_occurrences(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -181,6 +193,7 @@ def test_server_tools_are_reachable_over_mcp(
                 "run_audit",
                 "get_quality_score",
                 "get_last_results",
+                "get_trend",
                 "explain_finding",
             } <= tools
             result = await client.call_tool("get_quality_score", {})

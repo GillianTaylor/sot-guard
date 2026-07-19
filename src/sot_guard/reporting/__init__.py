@@ -5,6 +5,6 @@ Renderers are pure functions of a ``RunResult`` — they never re-query the Sour
 
 from __future__ import annotations
 
-from sot_guard.reporting.render import render_console, to_json, to_markdown
+from sot_guard.reporting.render import render_console, render_trend, to_json, to_markdown
 
-__all__ = ["render_console", "to_json", "to_markdown"]
+__all__ = ["render_console", "render_trend", "to_json", "to_markdown"]

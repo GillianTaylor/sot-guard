@@ -12,6 +12,15 @@ from rich.table import Table
 from rich.text import Text
 
 from sot_guard.core.models import Finding, RunResult, Severity
+from sot_guard.core.trend import Trend, TrendDirection
+
+_SPARK_LEVELS = "▁▂▃▄▅▆▇█"
+_SPARK_ASCII = ".:-=+*#@"  # 8 levels for terminals that cannot encode unicode blocks
+_DIRECTION_STYLE = {
+    TrendDirection.IMPROVING: "bold green",
+    TrendDirection.REGRESSING: "bold red",
+    TrendDirection.STABLE: "yellow",
+}
 
 _SEVERITY_ORDER = {Severity.CRITICAL: 0, Severity.MAJOR: 1, Severity.MINOR: 2, Severity.INFO: 3}
 _SEVERITY_STYLE = {
@@ -131,3 +140,57 @@ def _findings_table(result: RunResult) -> Table:
 
 def _md_escape(text: str) -> str:
     return text.replace("|", "\\|")
+
+
+def sparkline(
+    values: list[float], low: float = 0.0, high: float = 100.0, *, ascii_only: bool = False
+) -> str:
+    """Render a list of scores as a compact sparkline (ASCII fallback for legacy terminals)."""
+    if not values:
+        return ""
+    levels = _SPARK_ASCII if ascii_only else _SPARK_LEVELS
+    span = high - low
+    chars = []
+    for value in values:
+        ratio = 0.0 if span == 0 else (value - low) / span
+        index = max(0, min(len(levels) - 1, round(ratio * (len(levels) - 1))))
+        chars.append(levels[index])
+    return "".join(chars)
+
+
+def render_trend(trend: Trend, console: Console | None = None) -> None:
+    """Print a score-over-time summary: sparkline, verdict, and a per-run table."""
+    console = console or Console()
+    if trend.runs == 0:
+        console.print("[dim]No runs recorded yet.[/]")
+        return
+
+    style = _DIRECTION_STYLE[trend.direction]
+    ascii_only = "utf" not in (console.encoding or "").lower()
+    spark = sparkline([p.overall for p in trend.points], ascii_only=ascii_only)
+    change = f"{trend.change:+.1f}" if trend.change is not None else "n/a"
+    lines = [
+        f"{spark}   [{style}]{trend.direction.value}[/]  ({change} over {trend.runs} runs)",
+        f"first [bold]{trend.first_score}[/]  ->  latest [{_score_style(trend.latest_score or 0)}]"
+        f"{trend.latest_score}[/]",
+    ]
+    if trend.category_change:
+        cats = "   ".join(f"{c.value}: {v:+.1f}" for c, v in sorted(trend.category_change.items()))
+        lines.append(f"[dim]by category  {cats}[/]")
+    console.print(Panel("\n".join(lines), title="SoT Guard - quality trend", expand=False))
+
+    table = Table(show_edge=False)
+    table.add_column("Run (UTC)")
+    table.add_column("Score", justify="right")
+    table.add_column("Delta", justify="right")
+    table.add_column("Findings", justify="right")
+    for point in trend.points:
+        delta = "" if point.delta is None else f"{point.delta:+.1f}"
+        delta_style = "green" if (point.delta or 0) > 0 else "red" if (point.delta or 0) < 0 else ""
+        table.add_row(
+            Text(point.started_at.strftime("%Y-%m-%d %H:%M:%S")),
+            Text(f"{point.overall:.1f}", style=_score_style(point.overall)),
+            Text(delta, style=delta_style),
+            Text(str(point.findings)),
+        )
+    console.print(table)

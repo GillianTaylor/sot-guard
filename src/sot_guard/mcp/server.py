@@ -18,9 +18,10 @@ from fastmcp import FastMCP
 from sot_guard.connectors.base import Connector
 from sot_guard.connectors.netbox import NetBoxConnector
 from sot_guard.core.engine import run_audit as _engine_run_audit
+from sot_guard.core.history import HistoryStore
 from sot_guard.core.models import Finding, RunResult
+from sot_guard.core.trend import compute_trend
 from sot_guard.mcp.explain import explain_code
-from sot_guard.mcp.history import HistoryStore
 from sot_guard.rules.loader import load_suites
 
 mcp = FastMCP("SoT Guard")
@@ -119,6 +120,13 @@ def _get_last_results_impl(
     }
 
 
+def _get_trend_impl(last: int | None = None) -> dict[str, Any]:
+    results = _history().load_all()
+    if last is not None:
+        results = results[-last:]
+    return compute_trend(results).model_dump(mode="json")
+
+
 def _explain_finding_impl(code: str | None = None, rule_id: str | None = None) -> dict[str, Any]:
     latest = _history().latest()
     matches: list[Finding] = []
@@ -181,6 +189,20 @@ def get_last_results(
         limit: Maximum number of findings to return (the total count is always reported).
     """
     return _get_last_results_impl(code, severity, limit)
+
+
+@mcp.tool
+def get_trend(last: int | None = None) -> dict[str, Any]:
+    """Return how the quality score has moved across all recorded runs.
+
+    Args:
+        last: Only consider the last N runs (default: all).
+
+    Returns:
+        The direction (improving/regressing/stable), first/latest score, overall and
+        per-category change, and one point per run (score, delta, findings count).
+    """
+    return _get_trend_impl(last)
 
 
 @mcp.tool
