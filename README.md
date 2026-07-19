@@ -105,8 +105,34 @@ variables. **Use a read-only token** — SoT Guard never writes to NetBox.
 ```
 
 Every finding carries a **stable code** (`FORMAT_MISMATCH`, `MISSING_FIELD`, `MISSING_TAGS`,
-`DUPLICATE_VALUE`, `ATTRIBUTE_INCOHERENCE`, `CUSTOM`) so trend dashboards and (soon) CI/MCP can
+`DUPLICATE_VALUE`, `ATTRIBUTE_INCOHERENCE`, `CUSTOM`) so trend dashboards, CI and (soon) MCP can
 key on the *kind* of issue independently of a rule's id.
+
+### Gate your CI on it
+
+```bash
+# capture the current state once, and commit it
+uv run sot-guard ci --rules ./rules --update-baseline
+git add .sot-guard-baseline.json
+
+# then, on every PR: fails if the score regresses or a new critical finding appears
+uv run sot-guard ci --rules ./rules --fail-under 80
+```
+
+```json
+{
+  "passed": false,
+  "score": 88.6,
+  "baseline_score": 90.3,
+  "score_delta": -1.7,
+  "new_findings": 2,
+  "new_critical": ["dm-device-naming|FORMAT_MISMATCH|dcim.device|8"],
+  "reasons": ["score regressed: 90.3 -> 88.6 (-1.7)", "1 new critical finding(s)"]
+}
+```
+
+Exit codes: **0** pass · **1** quality gate failed · **2** configuration error. A ready-made
+workflow lives in [`examples/github-actions-sot-guard.yml`](examples/github-actions-sot-guard.yml).
 
 ## Rule suite — schema
 
@@ -146,7 +172,7 @@ Check types (v1): `regex`, `required_field`, `required_tags`, `unique`,
 | ----- | ----- | ------ |
 | **0** | Repo skeleton, packaging, ruff, pytest, CI, CLI shell | ✅ done |
 | **1** | Pydantic models, YAML parser, NetBox connector, 5 checks, scoring, reports | ✅ done |
-| **2** | `sot-guard ci` — score-regression / critical-finding gate, GitHub Actions example | 🚧 next |
+| **2** | `sot-guard ci` — score-regression / critical-finding gate, GitHub Actions example | ✅ done |
 | **3** | Read-only **MCP server** (`run_audit`, `get_last_results`, `explain_finding`, `get_quality_score`) | ⬜ planned |
 | **4** | Multi-source reconciliation (DiffSync: NetBox vs DNS vs legacy CSV) | ⬜ later |
 

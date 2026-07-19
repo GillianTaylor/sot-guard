@@ -1,0 +1,64 @@
+# Gate your pipeline on the quality of your NetBox data — the "dbt test" of the network.
+#
+# Copy this into .github/workflows/ of the repo where your rule suites live, commit a
+# baseline next to them, and every PR that degrades the source of truth fails.
+#
+#   1. Create a **read-only** NetBox API token and store it as the NETBOX_TOKEN secret.
+#      (NetBox >= 4.6 tokens look like `nbt_<key>.<secret>` — store the whole string.)
+#   2. Capture the first baseline locally and commit it:
+#        sot-guard ci --rules ./rules --update-baseline
+#        git add .sot-guard-baseline.json && git commit -m "chore: capture SoT baseline"
+#
+# The job fails (exit 1) when the score regresses versus that baseline, or when a new
+# critical finding appears. Exit 2 means a configuration error (bad rules or baseline).
+name: SoT Guard
+
+on:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC — catch drift nobody introduced in a PR
+
+permissions:
+  contents: read
+
+jobs:
+  data-quality:
+    name: NetBox data quality
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Install SoT Guard
+        run: uv tool install sot-guard
+
+      - name: Audit the source of truth
+        env:
+          NETBOX_URL: ${{ vars.NETBOX_URL }}
+          NETBOX_TOKEN: ${{ secrets.NETBOX_TOKEN }}
+        run: |
+          sot-guard ci \
+            --rules ./rules \
+            --baseline .sot-guard-baseline.json \
+            --fail-under 80 \
+            | tee ci-report.json
+
+      # Keep the run even when the gate fails, so the report is always inspectable.
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sot-guard-report
+          path: ci-report.json
+
+      # Optional: a human-readable report to attach to the PR.
+      - name: Markdown summary
+        if: always()
+        env:
+          NETBOX_URL: ${{ vars.NETBOX_URL }}
+          NETBOX_TOKEN: ${{ secrets.NETBOX_TOKEN }}
+        run: sot-guard audit --rules ./rules --format markdown >> "$GITHUB_STEP_SUMMARY"
