@@ -163,9 +163,13 @@ rules:
     params: { tags: [owner, environment] }
 ```
 
-Check types: `regex`, `required_field`, `required_tags`, `unique`, `min_max`,
+Check types: `regex`, `required_field`, `required_tags`, `unique`, `min_max`, `aggregate`,
 `attribute_coherence`, `custom` (a pointer to a Python function for complex rules).
-[`rules/TEMPLATE.yaml`](rules/TEMPLATE.yaml) documents all seven.
+[`rules/TEMPLATE.yaml`](rules/TEMPLATE.yaml) documents all eight.
+
+`aggregate` counts *related* objects per in-scope object — "every access switch has at least
+two enabled uplinks" — and fetches them in a **single** bulk query keyed on the in-scope ids,
+never one query per object.
 
 `attribute_coherence` is the one that earns its keep: it catches a value that matches the
 naming pattern perfectly but contradicts the object's real attributes — a device named

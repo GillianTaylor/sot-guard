@@ -5,7 +5,7 @@
 # │  For a suite validated against real data, see netbox-demo-convention.yaml │
 # └──────────────────────────────────────────────────────────────────────────┘
 #
-# This file is the reference for all seven v1 check types.
+# This file is the reference for all eight check types.
 #
 # Two rules of thumb learned the hard way, worth more than any pattern here:
 #
@@ -67,7 +67,25 @@ rules:
       min: 1
       max: 48
 
-  # 6. attribute_coherence — a segment encoded in one field agrees with a real
+  # 6. aggregate — count RELATED objects per in-scope object and assert a range.
+  #    Covers the "redundancy" family: "every access switch has >= 2 cabled uplinks".
+  #    Related objects are fetched in a SINGLE bulk query keyed on the in-scope ids,
+  #    never one query per object.
+  #      related      the related object type to count
+  #      related_key  the API filter used to bulk-fetch them by parent id
+  #      group_by     dotted path in the RELATED object pointing back at the parent
+  - id: router-has-enough-interfaces
+    severity: major
+    category: coherence
+    check: aggregate
+    params:
+      related: dcim.interface
+      related_key: device_id
+      group_by: device.id
+      filter: { enabled: true }   # optional extra filters on the related objects
+      min: 2
+
+  # 7. attribute_coherence — a segment encoded in one field agrees with a real
   #    attribute. THE differentiating check: it catches a typo that still matches
   #    the naming pattern perfectly. Normalization is almost always required,
   #    because conventions never match an attribute byte-for-byte.
@@ -86,8 +104,10 @@ rules:
           # ignore_case: true
           # map: { router: rtr, access-switch: sw }
 
-  # 7. custom — the escape hatch. Points at `module.path:function` implementing
-  #    (objects, rule, suite) -> list[Finding]. Use it when a rule needs real code.
+  # 8. custom — the escape hatch. Points at `module.path:function` implementing
+  #    (objects: Sequence[SotObject], rule: Rule, ctx: CheckContext) -> list[Finding].
+  #    `ctx.suite` is the suite name and `ctx.connector` lets you query related
+  #    objects. Use it when a rule genuinely needs code.
   # - id: my-complex-rule
   #   severity: major
   #   category: coherence
