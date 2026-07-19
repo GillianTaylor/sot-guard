@@ -12,8 +12,10 @@ from collections.abc import Iterator, Mapping
 from typing import Any
 
 import pynetbox
+import requests
+from pynetbox.core.query import RequestError
 
-from sot_guard.connectors.base import Connector, SotObject
+from sot_guard.connectors.base import Connector, ConnectorError, SotObject
 
 
 class NetBoxConnector(Connector):
@@ -38,9 +40,16 @@ class NetBoxConnector(Connector):
         self, object_type: str, filters: Mapping[str, Any] | None = None
     ) -> Iterator[SotObject]:
         endpoint = self._endpoint(object_type)
-        records = endpoint.filter(**dict(filters)) if filters else endpoint.all()
-        for record in records:
-            yield _to_sot_object(object_type, record)
+        try:
+            records = endpoint.filter(**dict(filters)) if filters else endpoint.all()
+            for record in records:
+                yield _to_sot_object(object_type, record)
+        except RequestError as exc:
+            raise ConnectorError(f"NetBox API error while fetching {object_type}: {exc}") from exc
+        except requests.RequestException as exc:
+            raise ConnectorError(
+                f"cannot reach NetBox while fetching {object_type}: {exc}"
+            ) from exc
 
     def _endpoint(self, object_type: str) -> Any:
         app_name, _, model = object_type.partition(".")

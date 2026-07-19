@@ -14,6 +14,15 @@ from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 
+class ConnectorError(Exception):
+    """A connector could not read from its Source of Truth (auth, network, or API error).
+
+    Connectors raise this instead of leaking a backend-specific exception (a pynetbox
+    ``RequestError``, a ``requests`` timeout), so the engine and the interfaces handle one
+    connector-agnostic error type.
+    """
+
+
 @dataclass(frozen=True, slots=True)
 class SotObject:
     """A single Source-of-Truth object, normalized to a connector-agnostic shape.

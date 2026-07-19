@@ -7,7 +7,7 @@ engine.
 
 from __future__ import annotations
 
-from sot_guard.connectors.base import Connector, SotObject
+from sot_guard.connectors.base import Connector, ConnectorError, SotObject
 from sot_guard.connectors.memory import InMemoryConnector
 
-__all__ = ["Connector", "InMemoryConnector", "SotObject"]
+__all__ = ["Connector", "ConnectorError", "InMemoryConnector", "SotObject"]

@@ -136,6 +136,27 @@ def test_audit_bad_rules_path_exits_2() -> None:
     assert result.exit_code == 2
 
 
+def test_audit_connector_error_exits_1_cleanly(
+    rules_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from sot_guard.connectors.base import Connector, ConnectorError
+
+    class _FailingConnector(Connector):
+        name = "failing"
+
+        def fetch(self, object_type, filters=None):  # type: ignore[no-untyped-def]
+            raise ConnectorError("Invalid token")
+            yield  # pragma: no cover - makes this a generator
+
+    monkeypatch.setattr(cli_main, "build_connector", lambda url, token: _FailingConnector())
+    result = runner.invoke(
+        cli_main.app,
+        ["audit", "-r", str(rules_file), "--url", "http://x", "--token", "bad"],
+    )
+    assert result.exit_code == 1
+    assert "Cannot read from the Source of Truth" in result.output
+
+
 def test_audit_invalid_format_exits_2(rules_file: Path) -> None:
     result = runner.invoke(
         cli_main.app,

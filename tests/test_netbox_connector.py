@@ -123,6 +123,49 @@ def test_connector_advertises_its_name() -> None:
     assert NetBoxConnector("https://nb.example", "dummy", api=SimpleNamespace()).name == "netbox"
 
 
+class _RaisingEndpoint:
+    def __init__(self, exc: Exception) -> None:
+        self._exc = exc
+
+    def all(self) -> list[Record]:
+        raise self._exc
+
+    def filter(self, **kwargs: Any) -> list[Record]:
+        raise self._exc
+
+
+def test_fetch_wraps_network_errors_in_connector_error() -> None:
+    import requests
+
+    from sot_guard.connectors.base import ConnectorError
+
+    endpoint = _RaisingEndpoint(requests.exceptions.ConnectionError("connection refused"))
+    api = SimpleNamespace(dcim=SimpleNamespace(devices=endpoint))
+    conn = NetBoxConnector("https://nb.example", "dummy", api=api)
+    with pytest.raises(ConnectorError, match="cannot reach NetBox"):
+        list(conn.fetch("dcim.device"))
+
+
+def test_fetch_wraps_api_errors_in_connector_error() -> None:
+    from pynetbox.core.query import RequestError
+
+    from sot_guard.connectors.base import ConnectorError
+
+    response = SimpleNamespace(
+        status_code=403,
+        reason="Forbidden",
+        url="https://nb.example/api/dcim/devices/",
+        text='{"detail": "Invalid token"}',
+        json=lambda: {"detail": "Invalid token"},
+        request=SimpleNamespace(body=None),
+    )
+    endpoint = _RaisingEndpoint(RequestError(response))
+    api = SimpleNamespace(dcim=SimpleNamespace(devices=endpoint))
+    conn = NetBoxConnector("https://nb.example", "dummy", api=api)
+    with pytest.raises(ConnectorError, match="NetBox API error"):
+        list(conn.fetch("dcim.device"))
+
+
 @pytest.mark.parametrize(
     ("model", "endpoint"),
     [

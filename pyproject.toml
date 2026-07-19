@@ -111,5 +111,5 @@ warn_required_dynamic_aliases = true
 [[tool.mypy.overrides]]
 # pynetbox and fastmcp ship no (usable) stubs; treat them as untyped rather than failing
 # the strict gate.
-module = ["pynetbox.*", "fastmcp.*"]
+module = ["pynetbox.*", "fastmcp.*", "requests.*"]
 ignore_missing_imports = true

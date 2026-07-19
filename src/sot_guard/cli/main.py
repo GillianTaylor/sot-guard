@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from rich.console import Console
 
 from sot_guard import __version__
-from sot_guard.connectors.base import Connector
+from sot_guard.connectors.base import Connector, ConnectorError
 from sot_guard.connectors.netbox import NetBoxConnector
 from sot_guard.core.baseline import Baseline, baseline_from_result, compare
 from sot_guard.core.engine import run_audit
@@ -190,7 +190,11 @@ def _load_and_run(rules: Path, url: str, token: str) -> RunResult:
     except RuleLoadError as exc:
         err_console.print(f"[red]Failed to load rules:[/] {exc}")
         raise typer.Exit(code=2) from exc
-    return run_audit(suites, build_connector(url, token))
+    try:
+        return run_audit(suites, build_connector(url, token))
+    except ConnectorError as exc:
+        err_console.print(f"[red]Cannot read from the Source of Truth:[/] {exc}")
+        raise typer.Exit(code=1) from exc
 
 
 def _emit(text: str, output: Path | None) -> None:
