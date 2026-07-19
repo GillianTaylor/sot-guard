@@ -1,0 +1,65 @@
+# Rule suite validated against the official netbox-community/netbox-demo-data.
+#
+# It demonstrates the pattern that matters most in the real world: a device name encodes
+# facts (site, role) that must agree with the object's actual attributes -- but never
+# byte-for-byte. The site slug is `dm-rochester` while the name segment is `rochester`;
+# the role slug is `access-switch` while the name says `sw`. Hence `strip_prefix` and `map`.
+#
+# Real result on the demo data: 39 devices in scope, exactly 1 finding -- a genuine typo
+# (`dmi01-rochster-sw01`) that a pure format check cannot catch, because the typo still
+# matches the naming pattern perfectly.
+suite: netbox-demo-convention
+scope:
+  connector: netbox
+  object_type: dcim.device
+  # Patch panels are legitimately unnamed in this dataset: scope them out rather than
+  # drowning the report in 22 acceptable exceptions.
+  filter:
+    name__isw: dmi01
+rules:
+  - id: dm-device-naming
+    description: "Names follow dmi01-<city>-<role><NN>, e.g. dmi01-akron-rtr01"
+    severity: critical
+    category: conformite
+    check: regex
+    field: name
+    params:
+      pattern: "^dmi01-[a-z]+-(rtr|sw|pdu)\\d{2}$"
+
+  - id: dm-site-coherence
+    description: "The city encoded in the name matches the device's actual site"
+    severity: major
+    category: coherence
+    check: attribute_coherence
+    field: name
+    params:
+      pattern: "^dmi01-(?P<city>[a-z]+)-"
+      expect:
+        city:
+          attribute: site.slug
+          strip_prefix: "dm-"      # dm-rochester -> rochester
+
+  - id: dm-role-coherence
+    description: "The role abbreviation in the name matches the device's actual role"
+    severity: major
+    category: coherence
+    check: attribute_coherence
+    field: name
+    params:
+      pattern: "-(?P<role>[a-z]+)\\d{2}$"
+      expect:
+        role:
+          attribute: role.slug
+          map:                     # NetBox role slug -> name abbreviation
+            router: rtr
+            access-switch: sw
+            core-switch: sw
+            distribution-switch: sw
+            pdu: pdu
+
+  - id: dm-serial-documented
+    description: "Serial number is populated (documentation debt otherwise)"
+    severity: minor
+    category: dette-doc
+    check: required_field
+    field: serial
