@@ -231,6 +231,26 @@ code/severity) · `get_trend` (score over time) · `explain_finding` (factual, f
 metadata — **no LLM in the loop**). Runs are persisted to `$SOT_GUARD_HISTORY`, so the
 assistant can inspect the latest results and the trend across calls.
 
+## Running against enterprise NetBox
+
+SoT Guard is built to point at a real, self-hosted NetBox:
+
+- **Any object type.** Use NetBox's canonical content-types — `dcim.device`, `ipam.ipaddress`,
+  `dcim.devicerole`, `virtualization.virtualmachine`, … — they resolve to the right endpoint.
+- **Custom fields.** Audit them with dotted paths, e.g. `field: custom_fields.compliance_owner`.
+- **Internal PKI / self-signed certs.** Point at your CA bundle, or (labs only) skip verification:
+  ```bash
+  sot-guard audit --rules ./rules --ca-bundle /etc/ssl/corp-ca.pem     # internal CA
+  sot-guard audit --rules ./rules --insecure                           # trusted networks only
+  ```
+  Both are also read from `SOT_GUARD_CA_BUNDLE` / `SOT_GUARD_INSECURE` (handy for the MCP server).
+- **Read-only, defence in depth.** Use a **read-only** API token; NetBox tokens also carry a
+  `write_enabled` flag you can set to false. NetBox ≥ 4.6 issues v2 tokens shaped
+  `nbt_<key>.<secret>` — pass the whole string. A per-request **timeout** keeps a stalled NetBox
+  from hanging a run.
+- **Scale.** Every rule is scoped by native NetBox API filters (site, tenant, role, status, …),
+  so you audit exactly the objects you mean to; fetches are paginated and threaded.
+
 ## Roadmap
 
 | Phase | Scope | Status |
