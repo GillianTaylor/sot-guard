@@ -1,0 +1,96 @@
+# ┌──────────────────────────────────────────────────────────────────────────┐
+# │  TEMPLATE — adapt every pattern below to YOUR conventions before use.     │
+# │  Running it as-is against your NetBox will flag almost everything,        │
+# │  because it encodes an example convention, not yours.                     │
+# │  For a suite validated against real data, see netbox-demo-convention.yaml │
+# └──────────────────────────────────────────────────────────────────────────┘
+#
+# This file is the reference for all seven v1 check types.
+#
+# Two rules of thumb learned the hard way, worth more than any pattern here:
+#
+#   1. NEVER scope on the field you audit. Filtering devices on `name__isw: xyz`
+#      means a device renamed off-convention silently leaves the scope — the very
+#      offenders you want to catch escape. Scope on structural attributes
+#      (site_group, role, tenant, status) instead.
+#
+#   2. Scope out legitimate exceptions rather than drowning the report. If patch
+#      panels are intentionally unnamed at your shop, exclude that role.
+suite: template
+scope:
+  connector: netbox
+  object_type: dcim.device
+  filter:
+    status: active
+    role__n: patch-panel
+
+rules:
+  # 1. regex — the value of a field matches a pattern.
+  - id: device-naming-convention
+    description: "Hostnames follow <site>-<role>-<index>"
+    severity: critical
+    category: conformite
+    check: regex
+    field: name
+    params:
+      pattern: "^[a-z]{3}-[a-z]{2,4}-\\d{2}$"
+
+  # 2. required_field — a field is present and non-empty.
+  - id: serial-documented
+    severity: minor
+    category: dette-doc
+    check: required_field
+    field: serial
+
+  # 3. required_tags — the object carries every listed tag.
+  - id: ownership-tags
+    severity: major
+    category: completude
+    check: required_tags
+    params:
+      tags: [owner, environment]
+
+  # 4. unique — no two in-scope objects share the value.
+  - id: unique-asset-tag
+    severity: critical
+    category: coherence
+    check: unique
+    field: asset_tag
+
+  # 5. min_max — a numeric field sits inside a range. Either bound is optional.
+  - id: rack-position-sane
+    severity: minor
+    category: coherence
+    check: min_max
+    field: position
+    params:
+      min: 1
+      max: 48
+
+  # 6. attribute_coherence — a segment encoded in one field agrees with a real
+  #    attribute. THE differentiating check: it catches a typo that still matches
+  #    the naming pattern perfectly. Normalization is almost always required,
+  #    because conventions never match an attribute byte-for-byte.
+  - id: name-matches-site
+    severity: major
+    category: coherence
+    check: attribute_coherence
+    field: name
+    params:
+      pattern: "^(?P<site>[a-z]{3})-"
+      expect:
+        site:
+          attribute: site.slug
+          # strip_prefix: "dc-"    # dc-paris -> paris
+          # strip_suffix: ""
+          # ignore_case: true
+          # map: { router: rtr, access-switch: sw }
+
+  # 7. custom — the escape hatch. Points at `module.path:function` implementing
+  #    (objects, rule, suite) -> list[Finding]. Use it when a rule needs real code.
+  # - id: my-complex-rule
+  #   severity: major
+  #   category: coherence
+  #   check: custom
+  #   params:
+  #     function: "mycompany.sot_rules:check_bgp_asn_matches_region"
