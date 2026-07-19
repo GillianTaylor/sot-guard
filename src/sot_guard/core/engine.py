@@ -22,7 +22,7 @@ from sot_guard.core.scoring import (
     RuleEvaluation,
     compute_scores,
 )
-from sot_guard.rules.checks import run_rule
+from sot_guard.rules.checks import CheckContext, run_rule
 
 
 def run_audit(
@@ -48,8 +48,9 @@ def run_audit(
         objects: list[SotObject] = list(connector.fetch(scope.object_type, scope.filter))
         evaluated = tuple(_evaluated_object(obj, site_field) for obj in objects)
         object_keys.update(_object_key(obj) for obj in objects)
+        context = CheckContext(suite=suite.suite, connector=connector)
         for rule in suite.rules:
-            findings.extend(run_rule(rule, objects, suite.suite))
+            findings.extend(run_rule(rule, objects, context))
             evaluations.append(
                 RuleEvaluation(
                     rule_id=rule.id,

@@ -40,6 +40,7 @@ class CheckType(StrEnum):
     REQUIRED_TAGS = "required_tags"
     UNIQUE = "unique"
     MIN_MAX = "min_max"
+    AGGREGATE = "aggregate"
     ATTRIBUTE_COHERENCE = "attribute_coherence"
     CUSTOM = "custom"
 
@@ -56,6 +57,7 @@ class FindingCode(StrEnum):
     MISSING_TAGS = "MISSING_TAGS"
     DUPLICATE_VALUE = "DUPLICATE_VALUE"
     OUT_OF_RANGE = "OUT_OF_RANGE"
+    AGGREGATE_OUT_OF_RANGE = "AGGREGATE_OUT_OF_RANGE"
     ATTRIBUTE_INCOHERENCE = "ATTRIBUTE_INCOHERENCE"
     CUSTOM = "CUSTOM"
 
@@ -112,6 +114,12 @@ class Rule(BaseModel):
             raise ValueError("check 'custom' requires params.function (dotted path to a callable)")
         if self.check is CheckType.MIN_MAX and not ("min" in self.params or "max" in self.params):
             raise ValueError("check 'min_max' requires params.min and/or params.max")
+        if self.check is CheckType.AGGREGATE:
+            missing = [k for k in ("related", "related_key", "group_by") if not self.params.get(k)]
+            if missing:
+                raise ValueError(f"check 'aggregate' requires params: {', '.join(missing)}")
+            if not ("min" in self.params or "max" in self.params):
+                raise ValueError("check 'aggregate' requires params.min and/or params.max")
         return self
 
 

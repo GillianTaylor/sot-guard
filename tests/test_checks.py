@@ -13,8 +13,9 @@ from collections.abc import Sequence
 import pytest
 
 from sot_guard.connectors.base import SotObject
+from sot_guard.connectors.memory import InMemoryConnector
 from sot_guard.core.models import Category, CheckType, Finding, Rule, Severity
-from sot_guard.rules.checks import get_check, run_rule
+from sot_guard.rules.checks import CheckContext, get_check, run_rule
 
 
 def _dev(
@@ -59,7 +60,9 @@ def _regex_rule(**params: object) -> Rule:
 
 
 def test_regex_flags_non_matching_names() -> None:
-    findings = run_rule(_regex_rule(), [_dev(1, "par-rtr-01"), _dev(2, "BADNAME")], "naming")
+    findings = run_rule(
+        _regex_rule(), [_dev(1, "par-rtr-01"), _dev(2, "BADNAME")], CheckContext("naming")
+    )
     assert [f.object_id for f in findings] == [2]
     assert findings[0].severity is Severity.CRITICAL
     assert findings[0].url == "https://nb/dcim/devices/2/"
@@ -67,7 +70,7 @@ def test_regex_flags_non_matching_names() -> None:
 
 def test_regex_flags_missing_field() -> None:
     obj = SotObject(object_type="dcim.device", id=9, display="", data={})
-    assert len(run_rule(_regex_rule(), [obj], "naming")) == 1
+    assert len(run_rule(_regex_rule(), [obj], CheckContext("naming"))) == 1
 
 
 def test_regex_derive_from_attributes_flags_site_mismatch() -> None:
@@ -77,7 +80,7 @@ def test_regex_derive_from_attributes_flags_site_mismatch() -> None:
     )
     ok = _dev(1, "par-rtr-01", site="par")
     bad = _dev(2, "lon-rtr-01", site="par")  # name says 'lon', site is 'par'
-    findings = run_rule(rule, [ok, bad], "naming")
+    findings = run_rule(rule, [ok, bad], CheckContext("naming"))
     assert [f.object_id for f in findings] == [2]
 
 
@@ -97,7 +100,7 @@ def test_required_field_flags_empty_and_missing() -> None:
         _dev(2, "par-rtr-02", extra={"serial": ""}),
         _dev(3, "par-rtr-03"),  # no serial key at all
     ]
-    assert {f.object_id for f in run_rule(rule, objs, "s")} == {2, 3}
+    assert {f.object_id for f in run_rule(rule, objs, CheckContext("s"))} == {2, 3}
 
 
 # ------------------------------------------------------------------- required_tags
@@ -112,7 +115,7 @@ def test_required_tags_flags_missing_tags() -> None:
         params={"tags": ["owner", "env"]},
     )
     objs = [_dev(1, "a", tags=("owner", "env")), _dev(2, "b", tags=("owner",)), _dev(3, "c")]
-    findings = run_rule(rule, objs, "s")
+    findings = run_rule(rule, objs, CheckContext("s"))
     assert {f.object_id for f in findings} == {2, 3}
     assert "env" in next(f.message for f in findings if f.object_id == 2)
 
@@ -129,7 +132,7 @@ def test_unique_flags_duplicate_values() -> None:
         field="name",
     )
     objs = [_dev(1, "dup"), _dev(2, "dup"), _dev(3, "unique-one")]
-    assert {f.object_id for f in run_rule(rule, objs, "s")} == {1, 2}
+    assert {f.object_id for f in run_rule(rule, objs, CheckContext("s"))} == {1, 2}
 
 
 def test_unique_ignores_missing_values() -> None:
@@ -140,7 +143,7 @@ def test_unique_ignores_missing_values() -> None:
         check=CheckType.UNIQUE,
         field="serial",
     )
-    assert run_rule(rule, [_dev(1, "a"), _dev(2, "b")], "s") == []
+    assert run_rule(rule, [_dev(1, "a"), _dev(2, "b")], CheckContext("s")) == []
 
 
 # ------------------------------------------------------------------------ min_max
@@ -164,7 +167,7 @@ def test_min_max_flags_values_outside_the_range() -> None:
         _dev(2, "b", extra={"position": 0}),  # below min
         _dev(3, "c", extra={"position": 48}),  # above max
     ]
-    findings = run_rule(rule, objs, "s")
+    findings = run_rule(rule, objs, CheckContext("s"))
     assert {f.object_id for f in findings} == {2, 3}
     assert findings[0].code == "OUT_OF_RANGE"
 
@@ -172,26 +175,97 @@ def test_min_max_flags_values_outside_the_range() -> None:
 def test_min_max_supports_an_open_ended_range() -> None:
     rule = _range_rule(min=1)  # no upper bound
     objs = [_dev(1, "a", extra={"position": 999}), _dev(2, "b", extra={"position": 0})]
-    assert {f.object_id for f in run_rule(rule, objs, "s")} == {2}
+    assert {f.object_id for f in run_rule(rule, objs, CheckContext("s"))} == {2}
 
 
 def test_min_max_accepts_floats_and_numeric_strings() -> None:
     rule = _range_rule(min=0, max=10)
     objs = [_dev(1, "a", extra={"position": 5.5}), _dev(2, "b", extra={"position": "7"})]
-    assert run_rule(rule, objs, "s") == []
+    assert run_rule(rule, objs, CheckContext("s")) == []
 
 
 def test_min_max_ignores_missing_values() -> None:
     # An absent value is `required_field`'s business, not this check's.
     rule = _range_rule(min=1, max=42)
-    assert run_rule(rule, [_dev(1, "a")], "s") == []
+    assert run_rule(rule, [_dev(1, "a")], CheckContext("s")) == []
 
 
 def test_min_max_flags_a_non_numeric_value() -> None:
     rule = _range_rule(min=1, max=42)
-    findings = run_rule(rule, [_dev(1, "a", extra={"position": "top-shelf"})], "s")
+    findings = run_rule(rule, [_dev(1, "a", extra={"position": "top-shelf"})], CheckContext("s"))
     assert len(findings) == 1
     assert findings[0].code == "OUT_OF_RANGE"
+
+
+# ---------------------------------------------------------------------- aggregate
+
+
+def _interface(id_: int, device_id: int, name: str = "eth0") -> SotObject:
+    return SotObject(
+        object_type="dcim.interface",
+        id=id_,
+        display=name,
+        data={"name": name, "device": {"id": device_id}, "enabled": True},
+    )
+
+
+def _uplink_rule(**params: object) -> Rule:
+    base: dict[str, object] = {
+        "related": "dcim.interface",
+        "related_key": "device.id",
+        "group_by": "device.id",
+        "min": 2,
+    }
+    base.update(params)
+    return Rule(
+        id="redundant-uplinks",
+        severity=Severity.MAJOR,
+        category=Category.COHERENCE,
+        check=CheckType.AGGREGATE,
+        params=base,
+    )
+
+
+def test_aggregate_flags_objects_with_too_few_related_objects() -> None:
+    devices = [_dev(1, "a"), _dev(2, "b"), _dev(3, "c")]
+    interfaces = [
+        _interface(10, 1),
+        _interface(11, 1),  # device 1 -> 2 interfaces, ok
+        _interface(12, 2),  # device 2 -> 1 interface, too few
+        # device 3 -> none at all
+    ]
+    ctx = CheckContext("s", connector=InMemoryConnector(interfaces))
+    findings = run_rule(_uplink_rule(), devices, ctx)
+    assert {f.object_id for f in findings} == {2, 3}
+    assert findings[0].code == "AGGREGATE_OUT_OF_RANGE"
+    assert "0 related" in next(f.message for f in findings if f.object_id == 3)
+
+
+def test_aggregate_enforces_an_upper_bound() -> None:
+    devices = [_dev(1, "a")]
+    interfaces = [_interface(10, 1), _interface(11, 1), _interface(12, 1)]
+    ctx = CheckContext("s", connector=InMemoryConnector(interfaces))
+    findings = run_rule(_uplink_rule(min=1, max=2), devices, ctx)
+    assert [f.object_id for f in findings] == [1]
+
+
+def test_aggregate_applies_extra_filters_to_related_objects() -> None:
+    devices = [_dev(1, "a")]
+    enabled = _interface(10, 1)
+    disabled = SotObject(
+        object_type="dcim.interface",
+        id=11,
+        display="eth1",
+        data={"name": "eth1", "device": {"id": 1}, "enabled": False},
+    )
+    ctx = CheckContext("s", connector=InMemoryConnector([enabled, disabled]))
+    # only enabled interfaces count -> 1 < min 2 -> flagged
+    findings = run_rule(_uplink_rule(filter={"enabled": True}), devices, ctx)
+    assert [f.object_id for f in findings] == [1]
+
+
+def test_aggregate_without_a_connector_is_a_no_op() -> None:
+    assert run_rule(_uplink_rule(), [_dev(1, "a")], CheckContext("s")) == []
 
 
 # ------------------------------------------------------------- attribute_coherence
@@ -208,7 +282,7 @@ def test_attribute_coherence_compares_name_segment_to_attribute() -> None:
     )
     ok = _dev(1, "par-rtr-01", site="par")
     bad = _dev(2, "lon-rtr-01", site="par")
-    assert [f.object_id for f in run_rule(rule, [ok, bad], "s")] == [2]
+    assert [f.object_id for f in run_rule(rule, [ok, bad], CheckContext("s"))] == [2]
 
 
 def _coherence_rule(expect: object, pattern: str = r"^dmi01-(?P<city>[a-z]+)-") -> Rule:
@@ -235,7 +309,7 @@ def test_attribute_coherence_short_form_is_still_exact_equality() -> None:
     rule = _coherence_rule({"city": "site.slug"})
     ok = _nb_device(1, "dmi01-par-sw01", "par")
     bad = _nb_device(2, "dmi01-lon-sw01", "par")
-    assert [f.object_id for f in run_rule(rule, [ok, bad], "s")] == [2]
+    assert [f.object_id for f in run_rule(rule, [ok, bad], CheckContext("s"))] == [2]
 
 
 def test_attribute_coherence_strip_prefix_removes_false_positives() -> None:
@@ -243,7 +317,7 @@ def test_attribute_coherence_strip_prefix_removes_false_positives() -> None:
     rule = _coherence_rule({"city": {"attribute": "site.slug", "strip_prefix": "dm-"}})
     ok = _nb_device(1, "dmi01-rochester-sw01", "dm-rochester")
     typo = _nb_device(2, "dmi01-rochster-sw01", "dm-rochester")
-    assert [f.object_id for f in run_rule(rule, [ok, typo], "s")] == [2]
+    assert [f.object_id for f in run_rule(rule, [ok, typo], CheckContext("s"))] == [2]
 
 
 def test_attribute_coherence_map_translates_abbreviations() -> None:
@@ -253,7 +327,7 @@ def test_attribute_coherence_map_translates_abbreviations() -> None:
     )
     ok = _nb_device(1, "dmi01-akron-sw01", "dm-akron", role_slug="access-switch")
     bad = _nb_device(2, "dmi01-akron-rtr01", "dm-akron", role_slug="access-switch")
-    assert [f.object_id for f in run_rule(rule, [ok, bad], "s")] == [2]
+    assert [f.object_id for f in run_rule(rule, [ok, bad], CheckContext("s"))] == [2]
 
 
 def test_attribute_coherence_ignore_case() -> None:
@@ -261,7 +335,7 @@ def test_attribute_coherence_ignore_case() -> None:
         {"city": {"attribute": "site.slug", "strip_prefix": "DM-", "ignore_case": True}}
     )
     ok = _nb_device(1, "dmi01-rochester-sw01", "DM-Rochester")
-    assert run_rule(rule, [ok], "s") == []
+    assert run_rule(rule, [ok], CheckContext("s")) == []
 
 
 def test_attribute_coherence_skips_when_attribute_is_absent() -> None:
@@ -272,7 +346,7 @@ def test_attribute_coherence_skips_when_attribute_is_absent() -> None:
         display="dmi01-nowhere-sw01",
         data={"name": "dmi01-nowhere-sw01"},
     )
-    assert run_rule(rule, [orphan], "s") == []  # no attribute -> no false positive
+    assert run_rule(rule, [orphan], CheckContext("s")) == []  # no attribute -> no false positive
 
 
 # ------------------------------------------------------------------------- custom
@@ -281,10 +355,10 @@ def test_attribute_coherence_skips_when_attribute_is_absent() -> None:
 def test_custom_check_delegates_to_a_dotted_function(monkeypatch: pytest.MonkeyPatch) -> None:
     module = types.ModuleType("sot_guard_custom_demo")
 
-    def flag_all(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+    def flag_all(objects: Sequence[SotObject], rule: Rule, ctx: CheckContext) -> list[Finding]:
         return [
             Finding(
-                suite=suite,
+                suite=ctx.suite,
                 rule_id=rule.id,
                 severity=rule.severity,
                 category=rule.category,
@@ -305,7 +379,7 @@ def test_custom_check_delegates_to_a_dotted_function(monkeypatch: pytest.MonkeyP
         check=CheckType.CUSTOM,
         params={"function": "sot_guard_custom_demo:flag_all"},
     )
-    findings = run_rule(rule, [_dev(1, "a"), _dev(2, "b")], "s")
+    findings = run_rule(rule, [_dev(1, "a"), _dev(2, "b")], CheckContext("s"))
     assert len(findings) == 2
     assert findings[0].message == "flagged by custom"
 
@@ -319,10 +393,13 @@ def test_every_check_type_is_registered() -> None:
 
 
 def test_findings_carry_stable_codes() -> None:
-    assert run_rule(_regex_rule(), [_dev(1, "BADNAME")], "s")[0].code == "FORMAT_MISMATCH"
+    assert (
+        run_rule(_regex_rule(), [_dev(1, "BADNAME")], CheckContext("s"))[0].code
+        == "FORMAT_MISMATCH"
+    )
 
     missing = SotObject(object_type="dcim.device", id=1, display="", data={})
-    assert run_rule(_regex_rule(), [missing], "s")[0].code == "MISSING_FIELD"
+    assert run_rule(_regex_rule(), [missing], CheckContext("s"))[0].code == "MISSING_FIELD"
 
     required_field = Rule(
         id="rf",
@@ -331,7 +408,7 @@ def test_findings_carry_stable_codes() -> None:
         check=CheckType.REQUIRED_FIELD,
         field="serial",
     )
-    assert run_rule(required_field, [_dev(1, "x")], "s")[0].code == "MISSING_FIELD"
+    assert run_rule(required_field, [_dev(1, "x")], CheckContext("s"))[0].code == "MISSING_FIELD"
 
     required_tags = Rule(
         id="rt",
@@ -340,7 +417,10 @@ def test_findings_carry_stable_codes() -> None:
         check=CheckType.REQUIRED_TAGS,
         params={"tags": ["owner"]},
     )
-    assert run_rule(required_tags, [_dev(1, "x", tags=())], "s")[0].code == "MISSING_TAGS"
+    assert (
+        run_rule(required_tags, [_dev(1, "x", tags=())], CheckContext("s"))[0].code
+        == "MISSING_TAGS"
+    )
 
     unique = Rule(
         id="uq",
@@ -349,7 +429,10 @@ def test_findings_carry_stable_codes() -> None:
         check=CheckType.UNIQUE,
         field="name",
     )
-    assert run_rule(unique, [_dev(1, "dup"), _dev(2, "dup")], "s")[0].code == "DUPLICATE_VALUE"
+    assert (
+        run_rule(unique, [_dev(1, "dup"), _dev(2, "dup")], CheckContext("s"))[0].code
+        == "DUPLICATE_VALUE"
+    )
 
     coherence = Rule(
         id="ac",
@@ -359,6 +442,6 @@ def test_findings_carry_stable_codes() -> None:
         field="name",
         params={"pattern": r"^(?P<site>[a-z]{3})-", "expect": {"site": "site.slug"}},
     )
-    assert run_rule(coherence, [_dev(2, "lon-rtr-01", site="par")], "s")[0].code == (
+    assert run_rule(coherence, [_dev(2, "lon-rtr-01", site="par")], CheckContext("s"))[0].code == (
         "ATTRIBUTE_INCOHERENCE"
     )

@@ -1,9 +1,13 @@
-"""The deterministic v1 checks and their registry.
+"""The deterministic checks and their registry.
 
-A check maps a rule's in-scope objects to a list of findings. Most checks are per-object
-(``regex``, ``required_field``, ``required_tags``, ``attribute_coherence``, ``custom``);
-``unique`` is cross-object. Every check is pure and read-only, and stamps each finding with a
-stable :class:`FindingCode` so downstream trend/CI/MCP layers can key on the *kind* of issue.
+A check maps a rule's in-scope objects to a list of findings. Most are per-object (``regex``,
+``required_field``, ``required_tags``, ``min_max``, ``attribute_coherence``, ``custom``);
+``unique`` is cross-object; ``aggregate`` counts *related* objects and therefore needs the
+connector, which it reaches through the :class:`CheckContext`.
+
+Every check is pure with respect to the Source of Truth (it only reads) and stamps each
+finding with a stable :class:`FindingCode`, so trend/CI/MCP layers can key on the *kind* of
+issue rather than on a rule id.
 """
 
 from __future__ import annotations
@@ -13,13 +17,30 @@ import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from dataclasses import field as dataclass_field
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from sot_guard.connectors.base import SotObject
 from sot_guard.core.models import CheckType, Finding, FindingCode, Rule
 
+if TYPE_CHECKING:  # pragma: no cover - import cycle guard, types only
+    from sot_guard.connectors.base import Connector
+
+
+@dataclass(frozen=True, slots=True)
+class CheckContext:
+    """Everything a check may need beyond its objects and its rule.
+
+    Carrying a context rather than a bare suite name keeps the check interface extensible:
+    ``aggregate`` needs the connector to count related objects, and future checks can be given
+    more without another breaking signature change.
+    """
+
+    suite: str
+    connector: Connector | None = None
+
+
 #: The signature every check (built-in or custom) implements.
-CheckFn = Callable[[Sequence[SotObject], Rule, str], list[Finding]]
+CheckFn = Callable[[Sequence[SotObject], Rule, CheckContext], list[Finding]]
 
 _REGISTRY: dict[CheckType, CheckFn] = {}
 
@@ -39,17 +60,17 @@ def get_check(check_type: CheckType) -> CheckFn:
     return _REGISTRY[check_type]
 
 
-def run_rule(rule: Rule, objects: Sequence[SotObject], suite: str) -> list[Finding]:
+def run_rule(rule: Rule, objects: Sequence[SotObject], context: CheckContext) -> list[Finding]:
     """Evaluate one rule over its in-scope objects and return the findings."""
-    return get_check(rule.check)(objects, rule, suite)
+    return get_check(rule.check)(objects, rule, context)
 
 
 # --------------------------------------------------------------------------- helpers
 
 
-def _finding(obj: SotObject, rule: Rule, suite: str, message: str, code: str) -> Finding:
+def _finding(obj: SotObject, rule: Rule, ctx: CheckContext, message: str, code: str) -> Finding:
     return Finding(
-        suite=suite,
+        suite=ctx.suite,
         rule_id=rule.id,
         code=code,
         severity=rule.severity,
@@ -71,6 +92,28 @@ def _is_empty(value: Any) -> bool:
     if isinstance(value, (list, tuple, set, dict)):
         return len(value) == 0
     return False
+
+
+def _as_number(value: Any) -> float | None:
+    """Coerce a value to a float, or None when it is not numeric (booleans excluded)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _bounds_label(low: float | None, high: float | None) -> str:
+    lower = "-inf" if low is None else f"{low:g}"
+    upper = "+inf" if high is None else f"{high:g}"
+    return f"[{lower}, {upper}]"
+
+
+def _out_of_bounds(value: float, low: float | None, high: float | None) -> bool:
+    return (low is not None and value < low) or (high is not None and value > high)
 
 
 def _comparable_attribute(obj: SotObject, group: str, attribute_path: str | None) -> Any:
@@ -136,7 +179,7 @@ def _parse_expect(raw: Any) -> dict[str, _ExpectSpec]:
 def _derive_findings(
     obj: SotObject,
     rule: Rule,
-    suite: str,
+    ctx: CheckContext,
     match: re.Match[str],
     expect: Mapping[str, _ExpectSpec],
     field: str,
@@ -160,7 +203,7 @@ def _derive_findings(
                 _finding(
                     obj,
                     rule,
-                    suite,
+                    ctx,
                     f"{field}-encoded {group} '{captured}' != '{expected}'{source}",
                     FindingCode.ATTRIBUTE_INCOHERENCE,
                 )
@@ -172,7 +215,7 @@ def _derive_findings(
 
 
 @register(CheckType.REGEX)
-def check_regex(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+def check_regex(objects: Sequence[SotObject], rule: Rule, ctx: CheckContext) -> list[Finding]:
     field = rule.field
     if field is None:  # guaranteed by Rule validation; defensive
         return []
@@ -186,7 +229,7 @@ def check_regex(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Fi
                 _finding(
                     obj,
                     rule,
-                    suite,
+                    ctx,
                     f"field '{field}' is missing or not text",
                     FindingCode.MISSING_FIELD,
                 )
@@ -198,19 +241,21 @@ def check_regex(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Fi
                 _finding(
                     obj,
                     rule,
-                    suite,
+                    ctx,
                     f"'{value}' does not match {pattern.pattern!r}",
                     FindingCode.FORMAT_MISMATCH,
                 )
             )
             continue
         if derive:
-            findings.extend(_derive_findings(obj, rule, suite, match, {}, field))
+            findings.extend(_derive_findings(obj, rule, ctx, match, {}, field))
     return findings
 
 
 @register(CheckType.REQUIRED_FIELD)
-def check_required_field(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+def check_required_field(
+    objects: Sequence[SotObject], rule: Rule, ctx: CheckContext
+) -> list[Finding]:
     field = rule.field
     if field is None:
         return []
@@ -218,7 +263,7 @@ def check_required_field(objects: Sequence[SotObject], rule: Rule, suite: str) -
         _finding(
             obj,
             rule,
-            suite,
+            ctx,
             f"required field '{field}' is missing or empty",
             FindingCode.MISSING_FIELD,
         )
@@ -228,7 +273,9 @@ def check_required_field(objects: Sequence[SotObject], rule: Rule, suite: str) -
 
 
 @register(CheckType.REQUIRED_TAGS)
-def check_required_tags(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+def check_required_tags(
+    objects: Sequence[SotObject], rule: Rule, ctx: CheckContext
+) -> list[Finding]:
     required = [str(tag) for tag in rule.params.get("tags", [])]
     findings: list[Finding] = []
     for obj in objects:
@@ -238,7 +285,7 @@ def check_required_tags(objects: Sequence[SotObject], rule: Rule, suite: str) ->
                 _finding(
                     obj,
                     rule,
-                    suite,
+                    ctx,
                     f"missing required tag(s): {', '.join(missing)}",
                     FindingCode.MISSING_TAGS,
                 )
@@ -247,7 +294,7 @@ def check_required_tags(objects: Sequence[SotObject], rule: Rule, suite: str) ->
 
 
 @register(CheckType.UNIQUE)
-def check_unique(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+def check_unique(objects: Sequence[SotObject], rule: Rule, ctx: CheckContext) -> list[Finding]:
     field = rule.field
     if field is None:
         return []
@@ -265,7 +312,7 @@ def check_unique(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[F
                 _finding(
                     obj,
                     rule,
-                    suite,
+                    ctx,
                     f"duplicate value {key!r} for field '{field}' (shared by {len(group)} objects)",
                     FindingCode.DUPLICATE_VALUE,
                 )
@@ -275,7 +322,7 @@ def check_unique(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[F
 
 
 @register(CheckType.MIN_MAX)
-def check_min_max(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+def check_min_max(objects: Sequence[SotObject], rule: Rule, ctx: CheckContext) -> list[Finding]:
     field = rule.field
     if field is None:
         return []
@@ -292,41 +339,71 @@ def check_min_max(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[
                 _finding(
                     obj,
                     rule,
-                    suite,
+                    ctx,
                     f"field '{field}' is not numeric: {raw!r}",
                     FindingCode.OUT_OF_RANGE,
                 )
             )
-            continue
-        if (low is not None and value < low) or (high is not None and value > high):
+        elif _out_of_bounds(value, low, high):
             findings.append(
                 _finding(
                     obj,
                     rule,
-                    suite,
+                    ctx,
                     f"field '{field}' is {raw}, outside the allowed range "
-                    f"[{'-inf' if low is None else low}, {'+inf' if high is None else high}]",
+                    f"{_bounds_label(low, high)}",
                     FindingCode.OUT_OF_RANGE,
                 )
             )
     return findings
 
 
-def _as_number(value: Any) -> float | None:
-    """Coerce a value to a float, or None when it is not numeric (booleans excluded)."""
-    if isinstance(value, bool) or value is None:
-        return None
-    if isinstance(value, (int, float)):
-        return float(value)
-    try:
-        return float(str(value))
-    except (TypeError, ValueError):
-        return None
+@register(CheckType.AGGREGATE)
+def check_aggregate(objects: Sequence[SotObject], rule: Rule, ctx: CheckContext) -> list[Finding]:
+    """Count *related* objects per in-scope object and assert the count sits in a range.
+
+    Covers the "redundancy" family of rules ("every access switch has at least two cabled
+    uplinks"). Related objects are fetched in a **single** bulk query keyed on the in-scope
+    ids — never one query per object.
+    """
+    if ctx.connector is None or not objects:
+        return []
+    params = rule.params
+    related_type = str(params["related"])
+    related_key = str(params["related_key"])
+    group_by = str(params["group_by"])
+    low = _as_number(params.get("min"))
+    high = _as_number(params.get("max"))
+
+    filters: dict[str, Any] = dict(params.get("filter") or {})
+    filters[related_key] = [obj.id for obj in objects]
+
+    counts: dict[str, int] = {}
+    for related in ctx.connector.fetch(related_type, filters):
+        parent = related.get(group_by)
+        if parent is not None:
+            counts[str(parent)] = counts.get(str(parent), 0) + 1
+
+    findings: list[Finding] = []
+    for obj in objects:
+        count = counts.get(str(obj.id), 0)
+        if _out_of_bounds(float(count), low, high):
+            findings.append(
+                _finding(
+                    obj,
+                    rule,
+                    ctx,
+                    f"has {count} related '{related_type}' object(s), expected "
+                    f"{_bounds_label(low, high)}",
+                    FindingCode.AGGREGATE_OUT_OF_RANGE,
+                )
+            )
+    return findings
 
 
 @register(CheckType.ATTRIBUTE_COHERENCE)
 def check_attribute_coherence(
-    objects: Sequence[SotObject], rule: Rule, suite: str
+    objects: Sequence[SotObject], rule: Rule, ctx: CheckContext
 ) -> list[Finding]:
     field = rule.field
     if field is None:
@@ -341,12 +418,12 @@ def check_attribute_coherence(
         match = pattern.search(value)
         if match is None:  # cannot derive; the format itself is the naming check's concern
             continue
-        findings.extend(_derive_findings(obj, rule, suite, match, expect, field))
+        findings.extend(_derive_findings(obj, rule, ctx, match, expect, field))
     return findings
 
 
 @register(CheckType.CUSTOM)
-def check_custom(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+def check_custom(objects: Sequence[SotObject], rule: Rule, ctx: CheckContext) -> list[Finding]:
     ref = str(rule.params["function"])
     module_name, _, func_name = ref.partition(":")
     if not module_name or not func_name:
@@ -355,4 +432,4 @@ def check_custom(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[F
     fn = getattr(module, func_name, None)
     if not callable(fn):
         raise ValueError(f"custom check target {ref!r} is not callable")
-    return cast("list[Finding]", fn(objects, rule, suite))
+    return cast("list[Finding]", fn(objects, rule, ctx))

@@ -13,8 +13,19 @@ from sot_guard.connectors.base import Connector, SotObject
 
 
 def _matches(obj: SotObject, filters: Mapping[str, Any]) -> bool:
-    """Simple equality match: every ``filters`` key (dotted) must equal the object's value."""
-    return all(obj.get(key) == value for key, value in filters.items())
+    """Match every filter against the object.
+
+    A scalar filter value means equality; a list/tuple means membership, mirroring NetBox's
+    multi-value query parameters (``?device_id=1&device_id=2``).
+    """
+    for key, value in filters.items():
+        actual = obj.get(key)
+        if isinstance(value, (list, tuple, set)):
+            if actual not in value:
+                return False
+        elif actual != value:
+            return False
+    return True
 
 
 class InMemoryConnector(Connector):
