@@ -143,6 +143,57 @@ def test_unique_ignores_missing_values() -> None:
     assert run_rule(rule, [_dev(1, "a"), _dev(2, "b")], "s") == []
 
 
+# ------------------------------------------------------------------------ min_max
+
+
+def _range_rule(**params: object) -> Rule:
+    return Rule(
+        id="rack-position",
+        severity=Severity.MAJOR,
+        category=Category.COHERENCE,
+        check=CheckType.MIN_MAX,
+        field="position",
+        params=params,
+    )
+
+
+def test_min_max_flags_values_outside_the_range() -> None:
+    rule = _range_rule(min=1, max=42)
+    objs = [
+        _dev(1, "a", extra={"position": 20}),  # ok
+        _dev(2, "b", extra={"position": 0}),  # below min
+        _dev(3, "c", extra={"position": 48}),  # above max
+    ]
+    findings = run_rule(rule, objs, "s")
+    assert {f.object_id for f in findings} == {2, 3}
+    assert findings[0].code == "OUT_OF_RANGE"
+
+
+def test_min_max_supports_an_open_ended_range() -> None:
+    rule = _range_rule(min=1)  # no upper bound
+    objs = [_dev(1, "a", extra={"position": 999}), _dev(2, "b", extra={"position": 0})]
+    assert {f.object_id for f in run_rule(rule, objs, "s")} == {2}
+
+
+def test_min_max_accepts_floats_and_numeric_strings() -> None:
+    rule = _range_rule(min=0, max=10)
+    objs = [_dev(1, "a", extra={"position": 5.5}), _dev(2, "b", extra={"position": "7"})]
+    assert run_rule(rule, objs, "s") == []
+
+
+def test_min_max_ignores_missing_values() -> None:
+    # An absent value is `required_field`'s business, not this check's.
+    rule = _range_rule(min=1, max=42)
+    assert run_rule(rule, [_dev(1, "a")], "s") == []
+
+
+def test_min_max_flags_a_non_numeric_value() -> None:
+    rule = _range_rule(min=1, max=42)
+    findings = run_rule(rule, [_dev(1, "a", extra={"position": "top-shelf"})], "s")
+    assert len(findings) == 1
+    assert findings[0].code == "OUT_OF_RANGE"
+
+
 # ------------------------------------------------------------- attribute_coherence
 
 

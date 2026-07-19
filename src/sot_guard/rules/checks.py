@@ -274,6 +274,56 @@ def check_unique(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[F
     return findings
 
 
+@register(CheckType.MIN_MAX)
+def check_min_max(objects: Sequence[SotObject], rule: Rule, suite: str) -> list[Finding]:
+    field = rule.field
+    if field is None:
+        return []
+    low = _as_number(rule.params.get("min"))
+    high = _as_number(rule.params.get("max"))
+    findings: list[Finding] = []
+    for obj in objects:
+        raw = obj.get(field)
+        if raw is None or raw == "":
+            continue  # an absent value is `required_field`'s concern, not this check's
+        value = _as_number(raw)
+        if value is None:
+            findings.append(
+                _finding(
+                    obj,
+                    rule,
+                    suite,
+                    f"field '{field}' is not numeric: {raw!r}",
+                    FindingCode.OUT_OF_RANGE,
+                )
+            )
+            continue
+        if (low is not None and value < low) or (high is not None and value > high):
+            findings.append(
+                _finding(
+                    obj,
+                    rule,
+                    suite,
+                    f"field '{field}' is {raw}, outside the allowed range "
+                    f"[{'-inf' if low is None else low}, {'+inf' if high is None else high}]",
+                    FindingCode.OUT_OF_RANGE,
+                )
+            )
+    return findings
+
+
+def _as_number(value: Any) -> float | None:
+    """Coerce a value to a float, or None when it is not numeric (booleans excluded)."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    try:
+        return float(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
 @register(CheckType.ATTRIBUTE_COHERENCE)
 def check_attribute_coherence(
     objects: Sequence[SotObject], rule: Rule, suite: str

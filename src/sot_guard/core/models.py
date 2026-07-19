@@ -39,6 +39,7 @@ class CheckType(StrEnum):
     REQUIRED_FIELD = "required_field"
     REQUIRED_TAGS = "required_tags"
     UNIQUE = "unique"
+    MIN_MAX = "min_max"
     ATTRIBUTE_COHERENCE = "attribute_coherence"
     CUSTOM = "custom"
 
@@ -54,6 +55,7 @@ class FindingCode(StrEnum):
     MISSING_FIELD = "MISSING_FIELD"
     MISSING_TAGS = "MISSING_TAGS"
     DUPLICATE_VALUE = "DUPLICATE_VALUE"
+    OUT_OF_RANGE = "OUT_OF_RANGE"
     ATTRIBUTE_INCOHERENCE = "ATTRIBUTE_INCOHERENCE"
     CUSTOM = "CUSTOM"
 
@@ -64,6 +66,7 @@ _FIELD_REQUIRED_CHECKS = frozenset(
         CheckType.REGEX,
         CheckType.REQUIRED_FIELD,
         CheckType.UNIQUE,
+        CheckType.MIN_MAX,
         CheckType.ATTRIBUTE_COHERENCE,
     }
 )
@@ -107,6 +110,8 @@ class Rule(BaseModel):
                 raise ValueError("check 'required_tags' requires a non-empty params.tags list")
         if self.check is CheckType.CUSTOM and not self.params.get("function"):
             raise ValueError("check 'custom' requires params.function (dotted path to a callable)")
+        if self.check is CheckType.MIN_MAX and not ("min" in self.params or "max" in self.params):
+            raise ValueError("check 'min_max' requires params.min and/or params.max")
         return self
 
 
