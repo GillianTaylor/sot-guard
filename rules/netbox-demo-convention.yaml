@@ -12,10 +12,13 @@ suite: netbox-demo-convention
 scope:
   connector: netbox
   object_type: dcim.device
-  # Patch panels are legitimately unnamed in this dataset: scope them out rather than
-  # drowning the report in 22 acceptable exceptions.
+  # IMPORTANT: never scope on the field you audit. Filtering on `name__isw: dmi01` looks
+  # natural but creates a blind spot -- rename a device off-convention and it silently
+  # leaves the scope, so the very devices you want to catch escape the audit.
+  # `site_group` and `role` are structural: a rename cannot change them.
   filter:
-    name__isw: dmi01
+    site_group: branch-offices   # the 14 Dunder-Mifflin branch sites
+    role__n: patch-panel         # patch panels are legitimately unnamed here
 rules:
   - id: dm-device-naming
     description: "Names follow dmi01-<city>-<role><NN>, e.g. dmi01-akron-rtr01"
