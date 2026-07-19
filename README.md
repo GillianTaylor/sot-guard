@@ -163,8 +163,15 @@ rules:
     params: { tags: [owner, environment] }
 ```
 
-Check types (v1): `regex`, `required_field`, `required_tags`, `unique`,
+Check types: `regex`, `required_field`, `required_tags`, `unique`, `min_max`,
 `attribute_coherence`, `custom` (a pointer to a Python function for complex rules).
+[`rules/TEMPLATE.yaml`](rules/TEMPLATE.yaml) documents all seven.
+
+`attribute_coherence` is the one that earns its keep: it catches a value that matches the
+naming pattern perfectly but contradicts the object's real attributes — a device named
+`dmi01-rochster-sw01` sitting at site `dm-rochester`. No format check can see that. Because
+conventions never match an attribute byte-for-byte, it supports `strip_prefix`, `strip_suffix`,
+`map` and `ignore_case` normalization.
 
 ## Roadmap
 
