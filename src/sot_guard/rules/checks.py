@@ -11,6 +11,8 @@ from __future__ import annotations
 import importlib
 import re
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from typing import Any, cast
 
 from sot_guard.connectors.base import SotObject
@@ -89,12 +91,54 @@ def _comparable_attribute(obj: SotObject, group: str, attribute_path: str | None
     return candidate
 
 
+@dataclass(frozen=True, slots=True)
+class _ExpectSpec:
+    """How a name-encoded capture group maps onto an object attribute.
+
+    Real naming conventions rarely match an attribute byte-for-byte (a site slug
+    ``dm-rochester`` vs a name segment ``rochester``, a role slug ``access-switch`` vs ``sw``),
+    so the attribute value is normalized before the comparison.
+    """
+
+    attribute: str
+    strip_prefix: str = ""
+    strip_suffix: str = ""
+    ignore_case: bool = False
+    values: Mapping[str, str] = dataclass_field(default_factory=dict)
+
+    def normalize(self, value: str) -> str:
+        """Apply ``map`` then prefix/suffix stripping to an attribute value."""
+        value = self.values.get(value, value)
+        if self.strip_prefix:
+            value = value.removeprefix(self.strip_prefix)
+        if self.strip_suffix:
+            value = value.removesuffix(self.strip_suffix)
+        return value
+
+
+def _parse_expect(raw: Any) -> dict[str, _ExpectSpec]:
+    """Parse ``params.expect``: either ``group: "path"`` or ``group: {attribute: ..., ...}``."""
+    specs: dict[str, _ExpectSpec] = {}
+    for group, value in dict(raw or {}).items():
+        if isinstance(value, Mapping):
+            specs[str(group)] = _ExpectSpec(
+                attribute=str(value["attribute"]),
+                strip_prefix=str(value.get("strip_prefix", "")),
+                strip_suffix=str(value.get("strip_suffix", "")),
+                ignore_case=bool(value.get("ignore_case", False)),
+                values={str(k): str(v) for k, v in dict(value.get("map", {})).items()},
+            )
+        else:
+            specs[str(group)] = _ExpectSpec(attribute=str(value))
+    return specs
+
+
 def _derive_findings(
     obj: SotObject,
     rule: Rule,
     suite: str,
     match: re.Match[str],
-    expect: Mapping[str, str],
+    expect: Mapping[str, _ExpectSpec],
     field: str,
 ) -> list[Finding]:
     """Compare each named capture group against the object attribute it should equal."""
@@ -102,14 +146,22 @@ def _derive_findings(
     for group, captured in match.groupdict().items():
         if captured is None:
             continue
-        expected = _comparable_attribute(obj, group, expect.get(group))
-        if expected is not None and str(expected) != captured:
+        spec = expect.get(group)
+        raw = _comparable_attribute(obj, group, spec.attribute if spec else None)
+        if raw is None:
+            continue
+        expected = spec.normalize(str(raw)) if spec else str(raw)
+        left, right = (expected, captured)
+        if spec is not None and spec.ignore_case:
+            left, right = left.lower(), right.lower()
+        if left != right:
+            source = f" (from {spec.attribute})" if spec else ""
             findings.append(
                 _finding(
                     obj,
                     rule,
                     suite,
-                    f"{field}-encoded {group} '{captured}' != attribute '{expected}'",
+                    f"{field}-encoded {group} '{captured}' != '{expected}'{source}",
                     FindingCode.ATTRIBUTE_INCOHERENCE,
                 )
             )
@@ -230,8 +282,7 @@ def check_attribute_coherence(
     if field is None:
         return []
     pattern = re.compile(str(rule.params["pattern"]))
-    expect_raw = rule.params.get("expect", {})
-    expect = {str(k): str(v) for k, v in dict(expect_raw).items()}
+    expect = _parse_expect(rule.params.get("expect"))
     findings: list[Finding] = []
     for obj in objects:
         value = obj.get(field)

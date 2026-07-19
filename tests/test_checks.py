@@ -160,6 +160,70 @@ def test_attribute_coherence_compares_name_segment_to_attribute() -> None:
     assert [f.object_id for f in run_rule(rule, [ok, bad], "s")] == [2]
 
 
+def _coherence_rule(expect: object, pattern: str = r"^dmi01-(?P<city>[a-z]+)-") -> Rule:
+    return Rule(
+        id="site-coherence",
+        severity=Severity.MAJOR,
+        category=Category.COHERENCE,
+        check=CheckType.ATTRIBUTE_COHERENCE,
+        field="name",
+        params={"pattern": pattern, "expect": expect},
+    )
+
+
+def _nb_device(id_: int, name: str, site_slug: str, role_slug: str = "router") -> SotObject:
+    return SotObject(
+        object_type="dcim.device",
+        id=id_,
+        display=name,
+        data={"name": name, "site": {"slug": site_slug}, "role": {"slug": role_slug}},
+    )
+
+
+def test_attribute_coherence_short_form_is_still_exact_equality() -> None:
+    rule = _coherence_rule({"city": "site.slug"})
+    ok = _nb_device(1, "dmi01-par-sw01", "par")
+    bad = _nb_device(2, "dmi01-lon-sw01", "par")
+    assert [f.object_id for f in run_rule(rule, [ok, bad], "s")] == [2]
+
+
+def test_attribute_coherence_strip_prefix_removes_false_positives() -> None:
+    # The real NetBox case: name encodes 'rochester', site.slug is 'dm-rochester'.
+    rule = _coherence_rule({"city": {"attribute": "site.slug", "strip_prefix": "dm-"}})
+    ok = _nb_device(1, "dmi01-rochester-sw01", "dm-rochester")
+    typo = _nb_device(2, "dmi01-rochster-sw01", "dm-rochester")
+    assert [f.object_id for f in run_rule(rule, [ok, typo], "s")] == [2]
+
+
+def test_attribute_coherence_map_translates_abbreviations() -> None:
+    rule = _coherence_rule(
+        {"role": {"attribute": "role.slug", "map": {"access-switch": "sw"}}},
+        pattern=r"-(?P<role>[a-z]+)\d{2}$",
+    )
+    ok = _nb_device(1, "dmi01-akron-sw01", "dm-akron", role_slug="access-switch")
+    bad = _nb_device(2, "dmi01-akron-rtr01", "dm-akron", role_slug="access-switch")
+    assert [f.object_id for f in run_rule(rule, [ok, bad], "s")] == [2]
+
+
+def test_attribute_coherence_ignore_case() -> None:
+    rule = _coherence_rule(
+        {"city": {"attribute": "site.slug", "strip_prefix": "DM-", "ignore_case": True}}
+    )
+    ok = _nb_device(1, "dmi01-rochester-sw01", "DM-Rochester")
+    assert run_rule(rule, [ok], "s") == []
+
+
+def test_attribute_coherence_skips_when_attribute_is_absent() -> None:
+    rule = _coherence_rule({"city": {"attribute": "site.slug", "strip_prefix": "dm-"}})
+    orphan = SotObject(
+        object_type="dcim.device",
+        id=1,
+        display="dmi01-nowhere-sw01",
+        data={"name": "dmi01-nowhere-sw01"},
+    )
+    assert run_rule(rule, [orphan], "s") == []  # no attribute -> no false positive
+
+
 # ------------------------------------------------------------------------- custom
 
 
