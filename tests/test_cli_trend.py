@@ -90,7 +90,9 @@ def test_audit_history_persists_a_run(tmp_path: Path, monkeypatch: pytest.Monkey
             data={"name": "par-rtr-01", "site": {"slug": "par"}},
         )
     ]
-    monkeypatch.setattr(cli_main, "build_connector", lambda url, token: InMemoryConnector(objects))
+    monkeypatch.setattr(
+        cli_main, "build_connector", lambda url, token, **_: InMemoryConnector(objects)
+    )
     hist = tmp_path / "hist"
     result = runner.invoke(
         cli_main.app,

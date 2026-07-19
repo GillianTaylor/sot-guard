@@ -54,7 +54,9 @@ def rules_file(tmp_path: Path) -> Path:
 
 
 def _use(monkeypatch: pytest.MonkeyPatch, objects: list[SotObject]) -> None:
-    monkeypatch.setattr(cli_main, "build_connector", lambda url, token: InMemoryConnector(objects))
+    monkeypatch.setattr(
+        cli_main, "build_connector", lambda url, token, **_: InMemoryConnector(objects)
+    )
 
 
 def _ci(rules: Path, baseline: Path, *extra: str) -> object:

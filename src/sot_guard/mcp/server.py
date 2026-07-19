@@ -36,7 +36,14 @@ def build_connector() -> Connector:
     token = os.environ.get("NETBOX_TOKEN")
     if not url or not token:
         raise RuntimeError("NETBOX_URL and NETBOX_TOKEN must be set to run an audit")
-    return NetBoxConnector(url, token)
+    verify_ssl: bool | str
+    if os.environ.get("SOT_GUARD_CA_BUNDLE"):
+        verify_ssl = os.environ["SOT_GUARD_CA_BUNDLE"]
+    elif os.environ.get("SOT_GUARD_INSECURE", "").lower() in ("1", "true", "yes"):
+        verify_ssl = False
+    else:
+        verify_ssl = True
+    return NetBoxConnector(url, token, verify_ssl=verify_ssl)
 
 
 def _history() -> HistoryStore:

@@ -70,7 +70,7 @@ def rules_file(tmp_path: Path) -> Path:
 @pytest.fixture(autouse=True)
 def _fake_connector(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        cli_main, "build_connector", lambda url, token: InMemoryConnector(_objects())
+        cli_main, "build_connector", lambda url, token, **_: InMemoryConnector(_objects())
     )
 
 
@@ -148,13 +148,21 @@ def test_audit_connector_error_exits_1_cleanly(
             raise ConnectorError("Invalid token")
             yield  # pragma: no cover - makes this a generator
 
-    monkeypatch.setattr(cli_main, "build_connector", lambda url, token: _FailingConnector())
+    monkeypatch.setattr(cli_main, "build_connector", lambda url, token, **_: _FailingConnector())
     result = runner.invoke(
         cli_main.app,
         ["audit", "-r", str(rules_file), "--url", "http://x", "--token", "bad"],
     )
     assert result.exit_code == 1
     assert "Cannot read from the Source of Truth" in result.output
+
+
+def test_tls_options_resolve_to_a_requests_verify_value() -> None:
+    from pathlib import Path as P
+
+    assert cli_main._tls(insecure=False, ca_bundle=None) is True
+    assert cli_main._tls(insecure=True, ca_bundle=None) is False
+    assert cli_main._tls(insecure=False, ca_bundle=P("/ca.pem")) == str(P("/ca.pem"))
 
 
 def test_audit_invalid_format_exits_2(rules_file: Path) -> None:

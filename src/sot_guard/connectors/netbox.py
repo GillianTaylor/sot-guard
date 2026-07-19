@@ -89,11 +89,23 @@ class NetBoxConnector(Connector):
         *,
         api: Any | None = None,
         threading: bool = True,
+        verify_ssl: bool | str = True,
+        timeout: float = 30.0,
     ) -> None:
+        """Construct a read-only NetBox connector.
+
+        ``verify_ssl`` mirrors requests' ``verify``: ``True`` (default), ``False`` to disable
+        verification, or a path to a CA bundle for an internal/self-signed certificate.
+        ``timeout`` (seconds) is applied to every request so a stalled NetBox never hangs a run.
+        """
         if api is not None:
             self._api: Any = api
-        else:
-            self._api = pynetbox.api(url, token=token, threading=threading)
+            return
+        self._api = pynetbox.api(url, token=token, threading=threading)
+        session = self._api.http_session
+        if verify_ssl is not True:
+            session.verify = verify_ssl
+        _apply_default_timeout(session, timeout)
 
     def fetch(
         self, object_type: str, filters: Mapping[str, Any] | None = None
@@ -122,6 +134,17 @@ class NetBoxConnector(Connector):
             raise ValueError(f"unknown NetBox app '{app_name}' in {object_type!r}") from exc
         endpoint_name = _ENDPOINT_MAP.get(object_type) or _endpoint_name(model)
         return getattr(app, endpoint_name)
+
+
+def _apply_default_timeout(session: Any, timeout: float) -> None:
+    """Inject a default per-request timeout into a requests Session (requests has none)."""
+    original = session.request
+
+    def _request(method: str, url: str, **kwargs: Any) -> Any:
+        kwargs.setdefault("timeout", timeout)
+        return original(method, url, **kwargs)
+
+    session.request = _request
 
 
 def _endpoint_name(model: str) -> str:

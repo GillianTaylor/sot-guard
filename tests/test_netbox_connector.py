@@ -123,6 +123,31 @@ def test_connector_advertises_its_name() -> None:
     assert NetBoxConnector("https://nb.example", "dummy", api=SimpleNamespace()).name == "netbox"
 
 
+def test_verify_ssl_option_configures_the_session() -> None:
+    assert NetBoxConnector("https://nb.example", "t")._api.http_session.verify is True
+    assert (
+        NetBoxConnector("https://nb.example", "t", verify_ssl=False)._api.http_session.verify
+        is False
+    )
+    ca = NetBoxConnector("https://nb.example", "t", verify_ssl="/etc/ssl/ca.pem")
+    assert ca._api.http_session.verify == "/etc/ssl/ca.pem"
+
+
+def test_default_timeout_is_injected_into_requests() -> None:
+    from types import SimpleNamespace
+
+    from sot_guard.connectors.netbox import _apply_default_timeout
+
+    calls: dict[str, Any] = {}
+    session = SimpleNamespace(request=lambda method, url, **kw: calls.update(kw))
+    _apply_default_timeout(session, 12.0)
+    session.request("GET", "http://x")
+    assert calls["timeout"] == 12.0
+    calls.clear()
+    session.request("GET", "http://x", timeout=5)  # an explicit timeout wins
+    assert calls["timeout"] == 5
+
+
 class _RaisingEndpoint:
     def __init__(self, exc: Exception) -> None:
         self._exc = exc

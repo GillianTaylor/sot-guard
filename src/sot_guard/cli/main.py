@@ -48,12 +48,12 @@ class OutputFormat(StrEnum):
     MARKDOWN = "markdown"
 
 
-def build_connector(url: str, token: str) -> Connector:
+def build_connector(url: str, token: str, *, verify_ssl: bool | str = True) -> Connector:
     """Construct the Source-of-Truth connector (NetBox in Phase 1).
 
     Isolated at module level so tests can substitute an in-memory connector.
     """
-    return NetBoxConnector(url, token)
+    return NetBoxConnector(url, token, verify_ssl=verify_ssl)
 
 
 def _version_callback(value: bool) -> None:
@@ -113,9 +113,21 @@ def audit(
         "--history",
         help="Persist this run to a history directory (feeds `sot-guard trend`).",
     ),
+    ca_bundle: Path | None = typer.Option(
+        None,
+        "--ca-bundle",
+        envvar="SOT_GUARD_CA_BUNDLE",
+        help="CA bundle for an internal/self-signed NetBox certificate.",
+    ),
+    insecure: bool = typer.Option(
+        False,
+        "--insecure",
+        envvar="SOT_GUARD_INSECURE",
+        help="Disable TLS verification (trusted networks only).",
+    ),
 ) -> None:
     """Run a data-quality audit against a Source of Truth."""
-    result = _load_and_run(rules, url, token)
+    result = _load_and_run(rules, url, token, verify_ssl=_tls(insecure, ca_bundle))
     if history is not None:
         HistoryStore(history).save(result)
 
@@ -147,12 +159,24 @@ def ci(
     history: Path | None = typer.Option(
         None, "--history", help="Also persist this run to a history directory (for trend)."
     ),
+    ca_bundle: Path | None = typer.Option(
+        None,
+        "--ca-bundle",
+        envvar="SOT_GUARD_CA_BUNDLE",
+        help="CA bundle for an internal/self-signed NetBox certificate.",
+    ),
+    insecure: bool = typer.Option(
+        False,
+        "--insecure",
+        envvar="SOT_GUARD_INSECURE",
+        help="Disable TLS verification (trusted networks only).",
+    ),
 ) -> None:
     """Gate CI: fail on score regression vs the baseline, or on a new critical finding.
 
     Exit codes: 0 = pass, 1 = quality gate failed, 2 = configuration error.
     """
-    result = _load_and_run(rules, url, token)
+    result = _load_and_run(rules, url, token, verify_ssl=_tls(insecure, ca_bundle))
     if history is not None:
         HistoryStore(history).save(result)
 
@@ -247,7 +271,15 @@ def mcp() -> None:
     serve()
 
 
-def _load_and_run(rules: Path, url: str, token: str) -> RunResult:
+def _tls(insecure: bool, ca_bundle: Path | None) -> bool | str:
+    """Resolve the requests-style ``verify`` value from the CLI TLS options."""
+    if insecure:
+        err_console.print("[yellow]WARNING: TLS certificate verification is disabled.[/]")
+        return False
+    return str(ca_bundle) if ca_bundle else True
+
+
+def _load_and_run(rules: Path, url: str, token: str, *, verify_ssl: bool | str = True) -> RunResult:
     """Load the rule suites and run them against the connector (shared by audit and ci)."""
     suites: list[Suite]
     try:
@@ -256,7 +288,7 @@ def _load_and_run(rules: Path, url: str, token: str) -> RunResult:
         err_console.print(f"[red]Failed to load rules:[/] {exc}")
         raise typer.Exit(code=2) from exc
     try:
-        return run_audit(suites, build_connector(url, token))
+        return run_audit(suites, build_connector(url, token, verify_ssl=verify_ssl))
     except ConnectorError as exc:
         err_console.print(f"[red]Cannot read from the Source of Truth:[/] {exc}")
         raise typer.Exit(code=1) from exc
