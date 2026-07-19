@@ -37,6 +37,9 @@ coverage.xml
 # Lab drift state (records what inject_drift.py changed, for revert)
 scripts/.drift-state.json
 
+# MCP run history (runtime state; the committed CI reference is .sot-guard-baseline.json)
+.sot-guard-history/
+
 # OS cruft
 .DS_Store
 Thumbs.db

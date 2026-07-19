@@ -177,6 +177,29 @@ naming pattern perfectly but contradicts the object's real attributes — a devi
 conventions never match an attribute byte-for-byte, it supports `strip_prefix`, `strip_suffix`,
 `map` and `ignore_case` normalization.
 
+### Ask an assistant (MCP)
+
+SoT Guard ships a read-only [MCP](https://modelcontextprotocol.io) server so an assistant can
+run audits and reason about the results — without ever writing to NetBox.
+
+```bash
+pip install "sot-guard[mcp]"
+```
+
+Register it (Claude Code shown; any MCP client works):
+
+```bash
+claude mcp add sot-guard sot-guard-mcp \
+  -e NETBOX_URL=https://netbox.example.com/ \
+  -e NETBOX_TOKEN=your-read-only-token \
+  -e SOT_GUARD_RULES=./rules
+```
+
+Tools: `run_audit` · `get_quality_score` (overall or per-site) · `get_last_results` (filter by
+code/severity) · `explain_finding` (factual, from static metadata — **no LLM in the loop**).
+Runs are persisted to `$SOT_GUARD_HISTORY`, so the assistant can inspect the latest results
+across calls.
+
 ## Roadmap
 
 | Phase | Scope | Status |
@@ -184,7 +207,7 @@ conventions never match an attribute byte-for-byte, it supports `strip_prefix`, 
 | **0** | Repo skeleton, packaging, ruff, pytest, CI, CLI shell | ✅ done |
 | **1** | Pydantic models, YAML parser, NetBox connector, 5 checks, scoring, reports | ✅ done |
 | **2** | `sot-guard ci` — score-regression / critical-finding gate, GitHub Actions example | ✅ done |
-| **3** | Read-only **MCP server** (`run_audit`, `get_last_results`, `explain_finding`, `get_quality_score`) | ⬜ planned |
+| **3** | Read-only **MCP server** (`run_audit`, `get_last_results`, `explain_finding`, `get_quality_score`) | ✅ done |
 | **4** | Multi-source reconciliation (DiffSync: NetBox vs DNS vs legacy CSV) | ⬜ later |
 
 ## Design principles
