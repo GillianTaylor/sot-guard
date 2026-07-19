@@ -134,6 +134,23 @@ uv run sot-guard ci --rules ./rules --fail-under 80
 Exit codes: **0** pass · **1** quality gate failed · **2** configuration error. A ready-made
 workflow lives in [`examples/github-actions-sot-guard.yml`](examples/github-actions-sot-guard.yml).
 
+### Watch the trend
+
+Record each run and see the score move over time:
+
+```bash
+uv run sot-guard audit --rules ./rules --history ./.sot-guard-history   # after every audit
+uv run sot-guard trend --history ./.sot-guard-history
+```
+
+```text
+┌──────────── SoT Guard - quality trend ────────────┐
+│ ▁▅▄█   improving  (+9.7 over 4 runs)               │
+│ first 80.6  ->  latest 90.3                        │
+│ by category  coherence: +1.3   dette-doc: +100.0   │
+└────────────────────────────────────────────────────┘
+```
+
 ## Rule suite — schema
 
 Rules are declarative YAML, versioned in Git alongside your infrastructure code. Working
@@ -196,9 +213,9 @@ claude mcp add sot-guard sot-guard-mcp \
 ```
 
 Tools: `run_audit` · `get_quality_score` (overall or per-site) · `get_last_results` (filter by
-code/severity) · `explain_finding` (factual, from static metadata — **no LLM in the loop**).
-Runs are persisted to `$SOT_GUARD_HISTORY`, so the assistant can inspect the latest results
-across calls.
+code/severity) · `get_trend` (score over time) · `explain_finding` (factual, from static
+metadata — **no LLM in the loop**). Runs are persisted to `$SOT_GUARD_HISTORY`, so the
+assistant can inspect the latest results and the trend across calls.
 
 ## Roadmap
 
