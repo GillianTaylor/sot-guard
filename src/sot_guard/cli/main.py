@@ -10,12 +10,15 @@ from enum import StrEnum
 from pathlib import Path
 
 import typer
+from pydantic import ValidationError
 from rich.console import Console
 
 from sot_guard import __version__
 from sot_guard.connectors.base import Connector
 from sot_guard.connectors.netbox import NetBoxConnector
+from sot_guard.core.baseline import Baseline, baseline_from_result, compare
 from sot_guard.core.engine import run_audit
+from sot_guard.core.models import RunResult, Suite
 from sot_guard.reporting.render import render_console, to_json, to_markdown
 from sot_guard.rules.loader import RuleLoadError, load_suites
 
@@ -104,14 +107,7 @@ def audit(
     ),
 ) -> None:
     """Run a data-quality audit against a Source of Truth."""
-    try:
-        suites = load_suites(rules)
-    except RuleLoadError as exc:
-        err_console.print(f"[red]Failed to load rules:[/] {exc}")
-        raise typer.Exit(code=2) from exc
-
-    connector = build_connector(url, token)
-    result = run_audit(suites, connector)
+    result = _load_and_run(rules, url, token)
 
     if output_format is OutputFormat.JSON:
         _emit(to_json(result), output)
@@ -119,6 +115,69 @@ def audit(
         _emit(to_markdown(result), output)
     else:
         render_console(result, console)
+
+
+@app.command()
+def ci(
+    rules: Path = typer.Option(..., "--rules", "-r", help="Rules file or directory (YAML)."),
+    url: str = typer.Option(..., "--url", envvar="NETBOX_URL"),
+    token: str = typer.Option(..., "--token", envvar="NETBOX_TOKEN"),
+    baseline: Path = typer.Option(
+        Path(".sot-guard-baseline.json"),
+        "--baseline",
+        "-b",
+        help="Committed baseline to compare against.",
+    ),
+    fail_under: float | None = typer.Option(
+        None, "--fail-under", help="Also fail if the overall score drops below this value."
+    ),
+    update_baseline: bool = typer.Option(
+        False, "--update-baseline", help="Capture this run as the new baseline and exit 0."
+    ),
+) -> None:
+    """Gate CI: fail on score regression vs the baseline, or on a new critical finding.
+
+    Exit codes: 0 = pass, 1 = quality gate failed, 2 = configuration error.
+    """
+    result = _load_and_run(rules, url, token)
+
+    if update_baseline:
+        snapshot = baseline_from_result(result)
+        baseline.write_text(snapshot.model_dump_json(indent=2) + "\n", encoding="utf-8")
+        err_console.print(f"[green]Baseline written to {baseline}[/] (score {snapshot.overall})")
+        raise typer.Exit(code=0)
+
+    previous: Baseline | None = None
+    if baseline.is_file():
+        try:
+            previous = Baseline.model_validate_json(baseline.read_text(encoding="utf-8"))
+        except ValidationError as exc:
+            err_console.print(f"[red]Invalid baseline file {baseline}:[/] {exc}")
+            raise typer.Exit(code=2) from exc
+    else:
+        err_console.print(
+            f"[yellow]No baseline at {baseline}[/] - comparing against nothing. "
+            "Create one with --update-baseline."
+        )
+
+    report = compare(result, previous, fail_under=fail_under)
+    print(report.model_dump_json(indent=2))
+    if not report.passed:
+        for reason in report.reasons:
+            err_console.print(f"[red]FAIL:[/] {reason}")
+        raise typer.Exit(code=1)
+    err_console.print(f"[green]PASS[/] - score {report.score}")
+
+
+def _load_and_run(rules: Path, url: str, token: str) -> RunResult:
+    """Load the rule suites and run them against the connector (shared by audit and ci)."""
+    suites: list[Suite]
+    try:
+        suites = load_suites(rules)
+    except RuleLoadError as exc:
+        err_console.print(f"[red]Failed to load rules:[/] {exc}")
+        raise typer.Exit(code=2) from exc
+    return run_audit(suites, build_connector(url, token))
 
 
 def _emit(text: str, output: Path | None) -> None:
