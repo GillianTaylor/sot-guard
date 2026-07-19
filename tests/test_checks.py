@@ -184,6 +184,32 @@ def test_min_max_accepts_floats_and_numeric_strings() -> None:
     assert run_rule(rule, objs, CheckContext("s")) == []
 
 
+def test_checks_read_netbox_custom_fields_via_dotted_paths() -> None:
+    # Enterprises audit custom fields; NetBox nests them under `custom_fields`.
+    obj = SotObject(
+        object_type="dcim.device",
+        id=1,
+        display="dev",
+        data={"name": "dev", "custom_fields": {"compliance_owner": "", "environment": "prod"}},
+    )
+    missing = Rule(
+        id="cf-owner",
+        severity=Severity.MAJOR,
+        category=Category.COMPLETUDE,
+        check=CheckType.REQUIRED_FIELD,
+        field="custom_fields.compliance_owner",
+    )
+    present = Rule(
+        id="cf-env",
+        severity=Severity.MAJOR,
+        category=Category.COMPLETUDE,
+        check=CheckType.REQUIRED_FIELD,
+        field="custom_fields.environment",
+    )
+    assert len(run_rule(missing, [obj], CheckContext("s"))) == 1  # empty custom field -> flagged
+    assert run_rule(present, [obj], CheckContext("s")) == []  # populated -> ok
+
+
 def test_min_max_ignores_missing_values() -> None:
     # An absent value is `required_field`'s business, not this check's.
     rule = _range_rule(min=1, max=42)

@@ -173,7 +173,7 @@ def test_fetch_wraps_api_errors_in_connector_error() -> None:
         ("site", "sites"),
         ("interface", "interfaces"),
         ("prefix", "prefixes"),
-        ("ip_address", "ip_addresses"),
+        ("ip_address", "ip_addresses"),  # underscore form resolves via the pluralizer
         ("vlan", "vlans"),
         ("rack", "racks"),
         ("tenant", "tenants"),
@@ -181,6 +181,39 @@ def test_fetch_wraps_api_errors_in_connector_error() -> None:
 )
 def test_endpoint_name_pluralization(model: str, endpoint: str) -> None:
     assert _endpoint_name(model) == endpoint
+
+
+@pytest.mark.parametrize(
+    ("object_type", "app", "endpoint"),
+    [
+        ("ipam.ipaddress", "ipam", "ip_addresses"),
+        ("dcim.devicerole", "dcim", "device_roles"),
+        ("dcim.devicetype", "dcim", "device_types"),
+        ("dcim.virtualchassis", "dcim", "virtual_chassis"),
+        ("dcim.macaddress", "dcim", "mac_addresses"),
+        ("ipam.vlangroup", "ipam", "vlan_groups"),
+        ("virtualization.virtualmachine", "virtualization", "virtual_machines"),
+        ("dcim.device", "dcim", "devices"),  # single-word: via the pluralizer, not the map
+    ],
+)
+def test_canonical_content_types_resolve_to_the_right_endpoint(
+    object_type: str, app: str, endpoint: str
+) -> None:
+    recorded: dict[str, str] = {}
+
+    class _App:
+        def __getattr__(self, name: str) -> _FakeEndpoint:
+            recorded["endpoint"] = name
+            return _FakeEndpoint([])
+
+    class _Api:
+        def __getattr__(self, name: str) -> _App:
+            recorded["app"] = name
+            return _App()
+
+    conn = NetBoxConnector("https://nb.example", "dummy", api=_Api())
+    list(conn.fetch(object_type))
+    assert recorded == {"app": app, "endpoint": endpoint}
 
 
 @pytest.mark.integration

@@ -17,6 +17,65 @@ from pynetbox.core.query import RequestError
 
 from sot_guard.connectors.base import Connector, ConnectorError, SotObject
 
+#: Canonical NetBox content-types (``app.model``, no underscores — what the API/GraphQL expose)
+#: whose pynetbox endpoint a naive pluralization gets wrong because of a word boundary
+#: (``ipaddress`` -> ``ip_addresses``). Single-word types (device, site, rack, vlan, vrf, tenant,
+#: prefix, cluster, ...) and underscore forms (``ipam.ip_address``) resolve via the pluralizer.
+_ENDPOINT_MAP: dict[str, str] = {
+    # dcim
+    "dcim.devicerole": "device_roles",
+    "dcim.devicetype": "device_types",
+    "dcim.devicebay": "device_bays",
+    "dcim.sitegroup": "site_groups",
+    "dcim.rackrole": "rack_roles",
+    "dcim.rackgroup": "rack_groups",
+    "dcim.rackreservation": "rack_reservations",
+    "dcim.racktype": "rack_types",
+    "dcim.moduletype": "module_types",
+    "dcim.modulebay": "module_bays",
+    "dcim.powerfeed": "power_feeds",
+    "dcim.powerpanel": "power_panels",
+    "dcim.powerport": "power_ports",
+    "dcim.poweroutlet": "power_outlets",
+    "dcim.consoleport": "console_ports",
+    "dcim.consoleserverport": "console_server_ports",
+    "dcim.frontport": "front_ports",
+    "dcim.rearport": "rear_ports",
+    "dcim.inventoryitem": "inventory_items",
+    "dcim.inventoryitemrole": "inventory_item_roles",
+    "dcim.virtualchassis": "virtual_chassis",
+    "dcim.virtualdevicecontext": "virtual_device_contexts",
+    "dcim.macaddress": "mac_addresses",
+    "dcim.cabletermination": "cable_terminations",
+    # ipam
+    "ipam.ipaddress": "ip_addresses",
+    "ipam.iprange": "ip_ranges",
+    "ipam.vlangroup": "vlan_groups",
+    "ipam.asnrange": "asn_ranges",
+    "ipam.routetarget": "route_targets",
+    "ipam.servicetemplate": "service_templates",
+    "ipam.fhrpgroup": "fhrp_groups",
+    # tenancy
+    "tenancy.tenantgroup": "tenant_groups",
+    "tenancy.contactgroup": "contact_groups",
+    "tenancy.contactrole": "contact_roles",
+    # virtualization
+    "virtualization.virtualmachine": "virtual_machines",
+    "virtualization.clustergroup": "cluster_groups",
+    "virtualization.clustertype": "cluster_types",
+    "virtualization.virtualdisk": "virtual_disks",
+    "virtualization.vminterface": "interfaces",
+    # circuits
+    "circuits.circuittype": "circuit_types",
+    "circuits.circuittermination": "circuit_terminations",
+    "circuits.providernetwork": "provider_networks",
+    "circuits.provideraccount": "provider_accounts",
+    # wireless
+    "wireless.wirelesslan": "wireless_lans",
+    "wireless.wirelesslangroup": "wireless_lan_groups",
+    "wireless.wirelesslink": "wireless_links",
+}
+
 
 class NetBoxConnector(Connector):
     """Read-only NetBox connector backed by pynetbox."""
@@ -61,7 +120,8 @@ class NetBoxConnector(Connector):
             app = getattr(self._api, app_name)
         except AttributeError as exc:
             raise ValueError(f"unknown NetBox app '{app_name}' in {object_type!r}") from exc
-        return getattr(app, _endpoint_name(model))
+        endpoint_name = _ENDPOINT_MAP.get(object_type) or _endpoint_name(model)
+        return getattr(app, endpoint_name)
 
 
 def _endpoint_name(model: str) -> str:
