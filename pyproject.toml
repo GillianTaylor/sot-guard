@@ -56,7 +56,7 @@ dev = [
 
 [project.scripts]
 sot-guard = "sot_guard.cli.main:main"
-# Requires the `mcp` extra. Registered for MCP clients (Claude Desktop / Code) to spawn.
+# Requires the `mcp` extra. Registered so an MCP client can spawn the server.
 sot-guard-mcp = "sot_guard.mcp.server:main"
 
 [project.urls]

@@ -42,7 +42,7 @@ uv run pytest -m integration   # integration tests (needs a live NetBox; see bel
 A pure Python core (`src/sot_guard/core`, `rules`, `connectors`, `reporting`) with thin
 adapters on top: `cli`, the CI gate, and the `mcp` server. Checks are registered functions
 taking `(objects, rule, ctx)`; the engine fetches each scope's objects once and runs every
-rule. See [`CLAUDE.md`](CLAUDE.md) for the full picture.
+rule. See [`docs/architecture.md`](docs/architecture.md) for the full picture.
 
 ## Adding a check
 

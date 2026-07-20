@@ -21,5 +21,6 @@ uv run sot-guard audit --rules ./rules --url $NETBOX_URL --token $NETBOX_TOKEN
 ```
 
 The project's non-negotiables — deterministic core, strictly read-only, one core with thin
-adapters, abstract connectors, declarative rules, historisable results — are stated in
-[`CLAUDE.md`](../CLAUDE.md) and hold across every document here.
+adapters, abstract connectors, declarative rules, historisable results — are set out in
+[Concepts](concepts.md) and [Architecture](architecture.md), and hold across every document
+here.

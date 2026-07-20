@@ -2,7 +2,7 @@
 
 Pure pydantic v2 models — no I/O, no LLM. These deterministic definitions are shared by the
 engine, the YAML loader, the checks and the reporters, and they map 1:1 onto the declarative
-YAML rule schema (see the README / ``CLAUDE.md``).
+YAML rule schema (see ``docs/checks.md``).
 """
 
 from __future__ import annotations
