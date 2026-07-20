@@ -19,6 +19,19 @@ or over **MCP**.
 > **MCP server** all work today and are validated against `netbox-docker` demo data. See the
 > [roadmap](#roadmap).
 
+## Documentation
+
+Full documentation lives in [`docs/`](docs/):
+
+| Document | Read it when you want to… |
+| --- | --- |
+| [Concepts](docs/concepts.md) | Understand what the tool does and why the SoT-data gap exists. |
+| [Architecture](docs/architecture.md) | See the internals end to end, with diagrams. |
+| [Checks reference](docs/checks.md) | Write rules — all nine check types and their parameters. |
+| [Testing guide](docs/testing.md) | Verify it, from zero-risk unit tests to your production NetBox. |
+| [Demo & presentation](docs/demo.md) | Show it to network engineers and have it hold up. |
+| [Operations](docs/operations.md) | Run it for real: tokens, TLS, CI, scale, MCP, troubleshooting. |
+
 ## The problem
 
 Every real NetBox instance accumulates dirty data: inconsistent naming, missing tags,

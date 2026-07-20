@@ -36,6 +36,10 @@ The initial alpha. Phases 0–3 of the mission are complete.
   bounded sample, so a caller sees the whole shape cheaply and then drills down with a filter —
   measured 3.3x cheaper than pulling a raw unfiltered slice, and more informative.
 - **Tooling** — `scripts/inject_drift.py` to inject reversible, replayable drift into a lab
-  NetBox for integration testing and demos.
+  NetBox for integration testing and demos, and `scripts/demo.py`, a narrated read-only
+  three-act demo that finds a real defect in the official NetBox demo dataset.
+- **Documentation** — a versioned [`docs/`](docs/) set: concepts, architecture (with diagrams),
+  a full checks reference, a four-level testing guide, a presentation guide and an operations
+  runbook.
 
 [Unreleased]: https://github.com/GillianTaylor/sot-guard/commits/main
