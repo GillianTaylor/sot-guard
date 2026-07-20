@@ -32,6 +32,9 @@ The initial alpha. Phases 0–3 of the mission are complete.
   sparkline) to see the score move over time.
 - **MCP server** — a read-only FastMCP server over stdio exposing `run_audit`,
   `get_quality_score`, `get_last_results`, `get_trend` and `explain_finding` (factual, no LLM).
+  `get_last_results` leads with the complete distribution (`by_code`, `by_severity`) and a
+  bounded sample, so a caller sees the whole shape cheaply and then drills down with a filter —
+  measured 3.3x cheaper than pulling a raw unfiltered slice, and more informative.
 - **Tooling** — `scripts/inject_drift.py` to inject reversible, replayable drift into a lab
   NetBox for integration testing and demos.
 

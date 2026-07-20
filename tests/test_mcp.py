@@ -122,6 +122,45 @@ def test_get_last_results_filters(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert filtered["count"] == 0  # no missing-field finding in the fixture
 
 
+def _many_findings(n: int) -> RunResult:
+    result = _result()
+    result.findings = [
+        Finding(
+            suite="s",
+            rule_id="naming" if i % 2 else "tags",
+            code="FORMAT_MISMATCH" if i % 2 else "MISSING_TAGS",
+            severity=Severity.CRITICAL if i % 2 else Severity.MAJOR,
+            category=Category.CONFORMITE,
+            object_type="dcim.device",
+            object_id=i,
+            object_repr=f"dev-{i}",
+            message="something is wrong with this object",
+        )
+        for i in range(40)
+    ]
+    return result
+
+
+def test_get_last_results_leads_with_the_distribution(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = HistoryStore(tmp_path)
+    store.save(_many_findings(40))
+    monkeypatch.setattr(mcp_server, "_history", lambda: store)
+
+    shape = mcp_server._get_last_results_impl(None, None, 10)
+    # the full distribution is always complete, even though the detail is truncated
+    assert shape["count"] == 40
+    assert shape["by_code"] == {"FORMAT_MISMATCH": 20, "MISSING_TAGS": 20}
+    assert shape["by_severity"] == {"critical": 20, "major": 20}
+    assert len(shape["findings"]) == 10
+    assert "hint" in shape  # tells the caller how to drill down
+
+    drilled = mcp_server._get_last_results_impl("MISSING_TAGS", None, 50)
+    assert drilled["count"] == 20
+    assert "hint" not in drilled  # nothing was truncated
+
+
 def test_get_trend_impl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     store = HistoryStore(tmp_path)
     store.save(_result(80.0, started=10))

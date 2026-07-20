@@ -115,17 +115,39 @@ def _get_quality_score_impl(site: str | None = None) -> dict[str, Any]:
 
 
 def _get_last_results_impl(
-    code: str | None = None, severity: str | None = None, limit: int = 50
+    code: str | None = None, severity: str | None = None, limit: int = 10
 ) -> dict[str, Any]:
+    """Return the shape of the findings first, then a bounded slice of the detail.
+
+    A raw truncated slice of a large run is both expensive and uninformative: it costs a lot
+    of context to show a few percent of the problem. Leading with the breakdown lets the caller
+    see the whole distribution cheaply, then drill down with ``code=``/``severity=``.
+    """
     findings = _latest_or_error().findings
     if code:
         findings = [f for f in findings if f.code == code]
     if severity:
         findings = [f for f in findings if f.severity.value == severity]
-    return {
+
+    by_code: dict[str, int] = {}
+    by_severity: dict[str, int] = {}
+    for finding in findings:
+        by_code[finding.code] = by_code.get(finding.code, 0) + 1
+        by_severity[finding.severity.value] = by_severity.get(finding.severity.value, 0) + 1
+
+    shown = [_finding_dict(f) for f in findings[:limit]]
+    result: dict[str, Any] = {
         "count": len(findings),
-        "findings": [_finding_dict(f) for f in findings[:limit]],
+        "by_code": dict(sorted(by_code.items(), key=lambda kv: -kv[1])),
+        "by_severity": dict(sorted(by_severity.items(), key=lambda kv: -kv[1])),
+        "findings": shown,
     }
+    if len(findings) > len(shown):
+        result["hint"] = (
+            f"Showing {len(shown)} of {len(findings)} findings. Narrow with code=... or "
+            "severity=... (see by_code above), or raise limit."
+        )
+    return result
 
 
 def _get_trend_impl(last: int | None = None) -> dict[str, Any]:
@@ -187,14 +209,30 @@ def get_quality_score(site: str | None = None) -> dict[str, Any]:
 
 @mcp.tool
 def get_last_results(
-    code: str | None = None, severity: str | None = None, limit: int = 50
+    code: str | None = None, severity: str | None = None, limit: int = 10
 ) -> dict[str, Any]:
-    """Return findings from the most recent audit, optionally filtered.
+    """Inspect the findings of the most recent audit: their distribution, then the detail.
+
+    Call it with no arguments first to see how the problems break down, then call it again
+    filtered on the code or severity you care about. That is far cheaper, and far more
+    informative, than pulling a large unfiltered slice.
 
     Args:
-        code: Filter by finding code (e.g. ``FORMAT_MISMATCH``, ``ATTRIBUTE_INCOHERENCE``).
-        severity: Filter by severity (``critical``, ``major``, ``minor``, ``info``).
-        limit: Maximum number of findings to return (the total count is always reported).
+        code: Filter by finding code — ``FORMAT_MISMATCH``, ``MISSING_FIELD``, ``MISSING_TAGS``,
+            ``DUPLICATE_VALUE``, ``OUT_OF_RANGE``, ``AGGREGATE_OUT_OF_RANGE``,
+            ``ATTRIBUTE_INCOHERENCE``, ``REFERENCE_INCOHERENCE``, ``CUSTOM``.
+        severity: Filter by severity — ``critical``, ``major``, ``minor`` or ``info``.
+        limit: How many individual findings to return (the true total is always in ``count``).
+
+    Returns:
+        ``count`` (total matching), ``by_code`` and ``by_severity`` (the full distribution,
+        always complete), ``findings`` (up to ``limit``, each with the object, the message and a
+        direct NetBox URL), and ``hint`` when the list was truncated.
+
+    Examples:
+        ``get_last_results()`` -> the whole distribution plus a sample.
+        ``get_last_results(code="ATTRIBUTE_INCOHERENCE")`` -> only the coherence problems.
+        ``get_last_results(severity="critical", limit=50)`` -> every critical finding.
     """
     return _get_last_results_impl(code, severity, limit)
 
