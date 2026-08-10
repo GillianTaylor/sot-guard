@@ -38,18 +38,18 @@ dynamic = ["version"]
 dependencies = [
   "pydantic>=2.6",
   "pynetbox>=7.4",
-  "typer>=0.12",
+  "typer>=0.27.1",
   "rich>=13.7",
   "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
 # MCP server (Phase 3). FastMCP is the imposed stack's MCP framework.
-mcp = ["fastmcp>=2.9"]
+mcp = ["fastmcp>=3.4.6"]
 # Development toolchain.
 dev = [
   "pytest>=8.0",
-  "ruff>=0.6",
+  "ruff>=0.16.2",
   "mypy>=1.11",
   "types-PyYAML>=6.0",
 ]
